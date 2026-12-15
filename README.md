@@ -2,6 +2,8 @@
 
 Upload your study material, add your own Anthropic API key, and an AI tutor teaches it to you step by step on an animated whiteboard.
 
+**Live app:** https://mohanmanideep.github.io/whiteboard_teaching/
+
 ## Features
 
 - Upload a PDF or text file, or paste notes.
@@ -20,7 +22,11 @@ Upload your study material, add your own Anthropic API key, and an AI tutor teac
 
 ## Run locally
 
+Needs [Node.js](https://nodejs.org) 20 or newer.
+
 ```bash
+git clone https://github.com/MohanManideep/whiteboard_teaching.git
+cd whiteboard_teaching
 npm install
 npm run dev
 ```
@@ -33,7 +39,12 @@ Then open http://localhost:5173.
 npm run build
 ```
 
-The static site is written to `dist/` and can be hosted anywhere (GitHub Pages, Netlify, Vercel...).
+The static site is written to `dist/` and can be hosted anywhere.
+
+## Deploy
+
+Every push to `main` is deployed to GitHub Pages by `.github/workflows/deploy.yml`.
+One-time setup: repo **Settings → Pages → Source: GitHub Actions**.
 
 ## Project structure
 
