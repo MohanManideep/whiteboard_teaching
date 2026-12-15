@@ -145,6 +145,7 @@ async function streamSSE(
   body: unknown,
   onEvent: (data: Record<string, unknown>, event: string) => void,
 ): Promise<void> {
+  const started = Date.now()
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController()
     let idle = setTimeout(() => controller.abort(), IDLE_MS)
@@ -195,7 +196,9 @@ async function streamSSE(
       if (e instanceof ProviderError && e.status !== 0) throw e
       if (!(e instanceof TypeError || (e instanceof DOMException && e.name === 'AbortError'))) throw e
       if (attempt === 0 && !received) continue
-      throw new ProviderError(0, NETWORK_MSG)
+      const secs = Math.round((Date.now() - started) / 1000)
+      const why = e instanceof DOMException ? 'no reply from the AI for 90 s' : `${(e as Error).message}${received ? ', mid-answer' : ''}`
+      throw new ProviderError(0, `${NETWORK_MSG} (Details: ${why}, after ${secs} s.)`)
     } finally {
       clearTimeout(idle)
     }
