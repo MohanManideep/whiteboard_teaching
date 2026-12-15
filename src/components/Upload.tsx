@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ACCEPT, linkSource, readFile, textSource, topicSource, type Source } from '../lib/material'
+import { ACCEPT, linkSource, MANY_PAGES, MAX_PAGES, parseRange, readFile, textSource, topicSource, type Source } from '../lib/material'
 
 interface Props {
   sources: Source[]
@@ -73,8 +73,19 @@ export function Upload({ sources, onChange, onError }: Props) {
               <div>
                 <strong>{s.name}</strong>
                 <small>
-                  {s.kind === 'link' ? 'Read when you start' : s.kind === 'topic' ? 'Taught from the AI’s own knowledge' : formatSize(s.sizeBytes)}
+                  {s.kind === 'link'
+                    ? 'Read when you start'
+                    : s.kind === 'topic'
+                      ? 'Taught from the AI’s own knowledge'
+                      : `${formatSize(s.sizeBytes)}${s.kind === 'pdf' && s.pages ? ` · ${s.pages} pages` : ''}`}
                 </small>
+                {s.kind === 'pdf' && s.pages && s.pages > 1 && (
+                  <PageRange
+                    pages={s.pages}
+                    value={s.range ?? ''}
+                    onChange={(range) => onChange(sources.map((x, j) => (j === i ? { ...s, range } : x)))}
+                  />
+                )}
               </div>
               <button className="link" onClick={() => onChange(sources.filter((_, j) => j !== i))} aria-label={`Remove ${s.name}`}>
                 Remove
@@ -172,5 +183,32 @@ export function Upload({ sources, onChange, onError }: Props) {
       )}
       {tab === 'link' && <p className="hint">Articles, docs and Wikipedia pages work best. Pages behind a login can’t be read.</p>}
     </div>
+  )
+}
+
+function PageRange({ pages, value, onChange }: { pages: number; value: string; onChange: (v: string) => void }) {
+  let problem = ''
+  let count = pages
+  if (value.trim()) {
+    try {
+      count = parseRange(value, pages).length
+    } catch (e) {
+      problem = e instanceof Error ? e.message : 'Invalid range'
+    }
+  }
+  return (
+    <label className="page-range">
+      <span>Pages to use</span>
+      <input placeholder={`all (1-${pages})`} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={!!problem} />
+      {problem ? (
+        <em className="bad">{problem}</em>
+      ) : count > MAX_PAGES ? (
+        <em className="bad">{count} pages is more than the AI can read at once ({MAX_PAGES}). Pick a chapter, e.g. 1-40.</em>
+      ) : count > MANY_PAGES ? (
+        <em className="warn-text">{count} pages: this works, but each lesson costs more. A chapter at a time is cheaper.</em>
+      ) : value.trim() ? (
+        <em>{count} pages</em>
+      ) : null}
+    </label>
   )
 }

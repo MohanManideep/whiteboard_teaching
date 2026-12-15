@@ -3,7 +3,7 @@ import JSZip from 'jszip'
 
 /** One piece of study material. A lesson can use several. */
 export type Source =
-  | { kind: 'pdf'; name: string; data: string; sizeBytes: number }
+  | { kind: 'pdf'; name: string; data: string; sizeBytes: number; pages?: number; range?: string }
   | { kind: 'text'; name: string; data: string; sizeBytes: number; url?: string }
   | { kind: 'link'; name: string; url: string }
   | { kind: 'topic'; name: string }
@@ -83,8 +83,16 @@ export async function readFile(file: File): Promise<Source> {
   }
   const name = file.name.toLowerCase()
   if (name.endsWith('.pdf') || file.type === 'application/pdf') {
-    if (file.size > MAX_PDF_BYTES) throw new Error('This PDF is larger than 30 MB. Please split it into smaller parts.')
-    return { kind: 'pdf', name: file.name, data: toBase64(await file.arrayBuffer()), sizeBytes: file.size }
+    const buffer = await file.arrayBuffer()
+    let pages: number | undefined
+    try {
+      const { PDFDocument } = await import('pdf-lib')
+      pages = (await PDFDocument.load(buffer, { ignoreEncryption: true, updateMetadata: false })).getPageCount()
+    } catch {
+      pages = undefined
+    }
+    if (file.size > MAX_PDF_BYTES && !pages) throw new Error('This PDF is larger than 30 MB. Please split it into smaller parts.')
+    return { kind: 'pdf', name: file.name, data: toBase64(buffer), sizeBytes: file.size, pages }
   }
   let text: string
   if (name.endsWith('.pptx')) text = await readPptx(await file.arrayBuffer())
@@ -93,6 +101,53 @@ export async function readFile(file: File): Promise<Source> {
   if (!text.trim()) throw new Error(`"${file.name}" has no text we could read.`)
   return { kind: 'text', name: file.name, data: text, sizeBytes: new Blob([text]).size }
 }
+
+/** Parses "1-20, 35, 40-42" into zero-based page indexes. */
+export function parseRange(range: string, pageCount: number): number[] {
+  const pages = new Set<number>()
+  for (const part of range.split(',').map((p) => p.trim()).filter(Boolean)) {
+    const m = part.match(/^(\d+)\s*(?:-|–|to)\s*(\d+)$/) ?? part.match(/^(\d+)$/)
+    if (!m) throw new Error(`"${part}" is not a page range. Use something like 1-20, 35.`)
+    const a = Number(m[1])
+    const b = Number(m[2] ?? m[1])
+    for (let p = Math.min(a, b); p <= Math.max(a, b); p++) if (p >= 1 && p <= pageCount) pages.add(p - 1)
+  }
+  if (pages.size === 0) throw new Error(`No pages in that range. This PDF has ${pageCount} pages.`)
+  return [...pages].sort((x, y) => x - y)
+}
+
+function fromBase64(data: string): Uint8Array {
+  const binary = atob(data)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+/** Cuts PDFs down to the chosen page ranges, before anything is sent to the AI. */
+export async function applyPageRanges(m: Material): Promise<Material> {
+  const sources: Source[] = []
+  for (const s of m.sources) {
+    if (s.kind !== 'pdf' || !s.range?.trim() || !s.pages) {
+      sources.push(s)
+      continue
+    }
+    const { PDFDocument } = await import('pdf-lib')
+    const src = await PDFDocument.load(fromBase64(s.data), { ignoreEncryption: true })
+    const keep = parseRange(s.range, s.pages)
+    const out = await PDFDocument.create()
+    for (const page of await out.copyPages(src, keep)) out.addPage(page)
+    const bytes = await out.save()
+    const data = toBase64(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
+    sources.push({ ...s, name: `${s.name} (pages ${s.range.trim()})`, data, sizeBytes: bytes.byteLength, pages: keep.length, range: undefined })
+  }
+  const big = sources.find((s) => s.kind === 'pdf' && s.sizeBytes > MAX_PDF_BYTES)
+  if (big) throw new Error(`"${big.name}" is still larger than 30 MB. Choose fewer pages.`)
+  return { sources }
+}
+
+/** The API reads up to 600 PDF pages per request; past ~100 pages lessons get slow and costly. */
+export const MAX_PAGES = 600
+export const MANY_PAGES = 100
 
 export function textSource(text: string): Source {
   return { kind: 'text', name: 'Pasted notes', data: text, sizeBytes: new Blob([text]).size }

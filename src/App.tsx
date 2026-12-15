@@ -24,7 +24,7 @@ import {
   type LessonStep,
   type TopicProgress,
 } from './lib/library'
-import { hasLinks, materialBytes, materialTitle, type Source } from './lib/material'
+import { applyPageRanges, hasLinks, MAX_PAGES, materialBytes, materialTitle, parseRange, type Source } from './lib/material'
 import { loadKey, loadModel, loadPrefs, saveKey, saveModel, savePrefs } from './lib/storage'
 import { Library } from './components/Library'
 import { LessonView } from './components/LessonView'
@@ -142,7 +142,7 @@ export default function App() {
     run(
       hasLinks({ sources: draft }) ? 'Reading your links...' : 'Reading your material and planning the topics...',
       async () => {
-        let material = { sources: draft }
+        let material = await applyPageRanges({ sources: draft })
         if (hasLinks(material)) material = await fetchLinks(settings, material, (s) => setBusy(s))
         setBusy('Planning the topics...')
         const outline = await makeOutline(settings, material)
@@ -275,6 +275,14 @@ export default function App() {
 
   const keyLooksValid = apiKey.startsWith('sk-') && apiKey.length > 20
   const draftBytes = materialBytes({ sources: draft })
+  const tooManyPages = draft.some((s) => {
+    if (s.kind !== 'pdf' || !s.pages) return false
+    try {
+      return (s.range?.trim() ? parseRange(s.range, s.pages).length : s.pages) > MAX_PAGES
+    } catch {
+      return true
+    }
+  })
 
   return (
     <div className="app">
@@ -359,7 +367,7 @@ export default function App() {
             <h2>2. Your AI key</h2>
             <Settings apiKey={apiKey} remember={remember} model={model} level={level} onChange={updateSettings} />
           </div>
-          <button className="primary big" disabled={draft.length === 0 || !keyLooksValid || !!busy} onClick={start}>
+          <button className="primary big" disabled={draft.length === 0 || !keyLooksValid || tooManyPages || !!busy} onClick={start}>
             Start learning
           </button>
           {!keyLooksValid && apiKey && <p className="hint">That doesn't look like an Anthropic key (it should start with sk-ant-).</p>}

@@ -301,3 +301,10 @@ button.link.danger { color: var(--marker-red); }
 .sketch-host svg { stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .sketch-host svg text { font-family: var(--hand); fill: currentColor; stroke: none; }
 .b-sketch figcaption { font-size: 1.3rem; }
+.page-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 0.85rem; }
+.page-range span { color: var(--muted); }
+.page-range input { width: 150px; padding: 4px 8px; }
+.page-range em { font-style: normal; color: var(--muted); }
+.page-range em.bad { color: var(--marker-red); }
+.source-list .file-chip > div { min-width: 0; }
+.page-range em.warn-text { color: #92400e; }
