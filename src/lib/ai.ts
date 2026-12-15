@@ -3,6 +3,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { partialParse } from '@anthropic-ai/sdk/_vendor/partial-json-parser/parser'
 import type { z } from 'zod/v4'
 import { isTopicOnly, materialBlocks, type Material, type Source } from './material'
+import { callOther, provider, ProviderError, testOtherKey, type ProviderId, type Turn } from './providers'
 import {
   AnswerSchema,
   GradeSchema,
@@ -20,18 +21,10 @@ import {
 
 import type * as Beta from "@anthropic-ai/sdk/resources/beta/messages/messages"
 
-export const MODELS = [
-  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5 (recommended)', input: 2, output: 10 },
-  { id: 'claude-opus-5-5', label: 'Opus 5.5 (best, ~2x cost)', input: 4, output: 20 },
-  { id: 'claude-haiku-5-5', label: 'Haiku 5.5 (cheapest)', input: 0.1, output: 0.5 },
-] as const
-
-export type ModelId = (typeof MODELS)[number]['id']
-export const DEFAULT_MODEL: ModelId = 'claude-sonnet-5-5'
-
 export interface TutorSettings {
+  provider: ProviderId
   apiKey: string
-  model: ModelId
+  model: string
   level: string
 }
 
@@ -42,14 +35,46 @@ export function onUsage(listener: UsageListener | null) {
   usageListener = listener
 }
 
+function recordTokens(p: ProviderId, model: string, input: number, cacheWrite: number, cacheRead: number, output: number) {
+  const price = provider(p).models.find((m) => model.startsWith(m.id))
+  if (price?.input === undefined || price.output === undefined) return
+  const weighted = input + cacheWrite * 1.25 + cacheRead * 0.1
+  usageListener?.((weighted * price.input + output * price.output) / 1_000_000)
+}
+
 function recordUsage(model: string, usage: Beta.BetaUsage) {
-  const price = MODELS.find((m) => m.id === model) ?? MODELS[0]
-  const input =
-    (usage.input_tokens ?? 0) +
-    (usage.cache_creation_input_tokens ?? 0) * 1.25 +
-    (usage.cache_read_input_tokens ?? 0) * 0.1
-  const dollars = (input * price.input + (usage.output_tokens ?? 0) * price.output) / 1_000_000
-  usageListener?.(dollars)
+  recordTokens('anthropic', model, usage.input_tokens ?? 0, usage.cache_creation_input_tokens ?? 0, usage.cache_read_input_tokens ?? 0, usage.output_tokens ?? 0)
+}
+
+const INTRO_DOCS = 'I have read the material and I am ready to teach it.'
+const INTRO_TOPIC = 'I am ready to teach this topic.'
+
+/** OpenAI and Gemini: one request, the result parsed and checked against the schema. */
+async function askOther<T>(
+  settings: TutorSettings,
+  material: Material,
+  instruction: string,
+  schema: z.ZodType<T>,
+  history: Turn[] = [],
+): Promise<T> {
+  const p = settings.provider as 'openai' | 'gemini'
+  const r = await callOther({
+    provider: p,
+    apiKey: settings.apiKey,
+    model: settings.model,
+    system: SYSTEM,
+    material,
+    intro: `Learner level: ${settings.level || 'beginner'}.`,
+    history: [{ role: 'assistant', text: isTopicOnly(material) ? INTRO_TOPIC : INTRO_DOCS }, ...history],
+    instruction,
+    schema,
+  })
+  recordTokens(p, settings.model, r.inputTokens, 0, r.cachedTokens, r.outputTokens)
+  try {
+    return schema.parse(JSON.parse(r.text))
+  } catch {
+    throw new Error('The AI returned an answer in an unexpected format. Please try again.')
+  }
 }
 
 const SYSTEM = `You are a patient, expert tutor teaching on a whiteboard.
@@ -64,7 +89,7 @@ function client(apiKey: string): Anthropic {
 }
 
 /** Haiku has no server-side refusal fallback; the others fall back to another model if a safety check declines. */
-function fallbackParams(model: ModelId) {
+function fallbackParams(model: string) {
   return model === 'claude-haiku-5-5'
     ? {}
     : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
@@ -76,7 +101,7 @@ function baseMessages(settings: TutorSettings, material: Material, history: Beta
       role: 'user',
       content: [...(materialBlocks(material) as Beta.BetaContentBlockParam[]), { type: 'text', text: `Learner level: ${settings.level || 'beginner'}.` }],
     },
-    { role: 'assistant', content: isTopicOnly(material) ? 'I am ready to teach this topic.' : 'I have read the material and I am ready to teach it.' },
+    { role: 'assistant', content: isTopicOnly(material) ? INTRO_TOPIC : INTRO_DOCS },
     ...history,
     { role: 'user', content: instruction },
   ]
@@ -93,13 +118,14 @@ async function ask<T>(
   material: Material,
   instruction: string,
   schema: z.ZodType<T>,
-  history: Beta.BetaMessageParam[] = [],
+  history: Turn[] = [],
 ): Promise<T> {
+  if (settings.provider !== 'anthropic') return askOther(settings, material, instruction, schema, history)
   const response = await client(settings.apiKey).beta.messages.parse({
     model: settings.model,
     max_tokens: 16000,
     system: SYSTEM,
-    messages: baseMessages(settings, material, history, instruction),
+    messages: baseMessages(settings, material, history.map((t) => ({ role: t.role, content: t.text })), instruction),
     output_config: { effort: 'medium', format: betaZodOutputFormat(schema) },
     ...fallbackParams(settings.model),
   })
@@ -110,8 +136,9 @@ async function ask<T>(
 }
 
 /** Checks the key and model access without spending tokens. */
-export async function testKey(apiKey: string, model: ModelId): Promise<void> {
-  await client(apiKey).models.retrieve(model)
+export async function testKey(p: ProviderId, apiKey: string, model: string): Promise<void> {
+  if (p === 'anthropic') await client(apiKey).models.retrieve(model)
+  else await testOtherKey(p, apiKey, model)
 }
 
 /**
@@ -132,17 +159,39 @@ export async function fetchLinks(settings: TutorSettings, material: Material, on
 }
 
 async function fetchLink(settings: TutorSettings, url: string): Promise<Source> {
+  const prompt =
+    `Fetch this page: ${url}\n\n` +
+    'Then write complete study notes of its content in Markdown: every heading, definition, explanation, formula (LaTeX), example, list and table, in the original order. ' +
+    'Keep all the facts; leave out navigation, ads and cookie banners. Reply with the notes only. ' +
+    'If the page cannot be fetched or has no real content, reply with exactly: FETCH_FAILED'
+  let text = ''
+  if (settings.provider !== 'anthropic') {
+    const r = await callOther({
+      provider: settings.provider,
+      apiKey: settings.apiKey,
+      model: settings.model,
+      system: 'You turn web pages into faithful study notes.',
+      material: { sources: [] },
+      intro: '',
+      history: [],
+      instruction: prompt,
+      schema: null,
+      web: true,
+    })
+    recordTokens(settings.provider, settings.model, r.inputTokens, 0, r.cachedTokens, r.outputTokens)
+    text = r.text
+  } else {
+    text = await fetchLinkAnthropic(settings, prompt)
+  }
+  if (!text.trim() || text.includes('FETCH_FAILED')) {
+    throw new Error(`Could not read ${url}. The page may block bots or need a login. Try saving it as a PDF and uploading it instead.`)
+  }
+  return { kind: 'text', name: url, url, data: text.trim(), sizeBytes: new Blob([text]).size }
+}
+
+async function fetchLinkAnthropic(settings: TutorSettings, prompt: string): Promise<string> {
   const api = client(settings.apiKey)
-  const messages: Beta.BetaMessageParam[] = [
-    {
-      role: 'user',
-      content:
-        `Fetch this page: ${url}\n\n` +
-        'Then write complete study notes of its content in Markdown: every heading, definition, explanation, formula (LaTeX), example, list and table, in the original order. ' +
-        'Keep all the facts; leave out navigation, ads and cookie banners. Reply with the notes only. ' +
-        'If the page cannot be fetched or has no real content, reply with exactly: FETCH_FAILED',
-    },
-  ]
+  const messages: Beta.BetaMessageParam[] = [{ role: 'user', content: prompt }]
   let text = ''
   for (let turn = 0; turn < 4; turn++) {
     const response = await api.beta.messages.create({
@@ -159,10 +208,7 @@ async function fetchLink(settings: TutorSettings, url: string): Promise<Source> 
     if (response.stop_reason !== 'pause_turn') break
     messages.push({ role: 'assistant', content: response.content })
   }
-  if (!text.trim() || text.includes('FETCH_FAILED')) {
-    throw new Error(`Could not read ${url}. The page may block bots or need a login. Try saving it as a PDF and uploading it instead.`)
-  }
-  return { kind: 'text', name: url, url, data: text.trim(), sizeBytes: new Blob([text]).size }
+  return text
 }
 
 export function makeOutline(settings: TutorSettings, material: Material): Promise<Outline> {
@@ -188,11 +234,17 @@ export async function makeLesson(
   onSteps: (title: string, steps: Step[]) => void,
 ): Promise<Lesson> {
   const extra = focus.trim() ? `\nThe learner especially wants: ${focus.trim()}` : ''
+  const instruction = `Teach this topic on the whiteboard, step by step: "${topic}".${extra}\nReturn the lesson.`
+  if (settings.provider !== 'anthropic') {
+    const lesson = await askOther(settings, material, instruction, LessonSchema)
+    onSteps(lesson.title, lesson.steps)
+    return lesson
+  }
   const stream = client(settings.apiKey).beta.messages.stream({
     model: settings.model,
     max_tokens: 32000,
     system: SYSTEM,
-    messages: baseMessages(settings, material, [], `Teach this topic on the whiteboard, step by step: "${topic}".${extra}\nReturn the lesson.`),
+    messages: baseMessages(settings, material, [], instruction),
     output_config: { effort: 'medium', format: betaZodOutputFormat(LessonSchema) },
     ...fallbackParams(settings.model),
   })
@@ -236,9 +288,9 @@ export function answerQuestion(
   question: string,
   previous: { question: string; reply: string }[],
 ): Promise<Answer> {
-  const history: Beta.BetaMessageParam[] = previous.flatMap((p) => [
-    { role: 'user' as const, content: p.question },
-    { role: 'assistant' as const, content: p.reply },
+  const history: Turn[] = previous.flatMap((p) => [
+    { role: 'user' as const, text: p.question },
+    { role: 'assistant' as const, text: p.reply },
   ])
   return ask(
     settings,
@@ -277,6 +329,16 @@ export function makeQuiz(settings: TutorSettings, material: Material, lesson: Le
 }
 
 export function friendlyError(err: unknown): string {
+  if (err instanceof ProviderError) {
+    const msg = err.message.toLowerCase()
+    if (err.status === 401 || (err.status === 400 && msg.includes('api key'))) return 'Your API key was not accepted. Please check it and try again.'
+    if (err.status === 403) return 'Your API key does not have access to this model or feature.'
+    if (err.status === 404) return 'This model is not available for your API key. Pick another model in Settings.'
+    if (err.status === 429) return msg.includes('quota') || msg.includes('billing') ? 'Your account is out of credit or quota.' : 'Rate limit reached. Wait a minute and try again.'
+    if (err.status >= 500) return 'The AI service is busy right now. Please try again shortly.'
+    if (err.status === 0) return err.message
+    return `The request was rejected: ${err.message}`
+  }
   if (err instanceof Anthropic.AuthenticationError) return 'Your API key was not accepted. Please check it and try again.'
   if (err instanceof Anthropic.PermissionDeniedError) return 'Your API key does not have access to this model or feature.'
   if (err instanceof Anthropic.NotFoundError) return 'This model is not available for your API key. Pick another model in Settings.'

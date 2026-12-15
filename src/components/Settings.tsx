@@ -1,13 +1,16 @@
 import { useState } from 'react'
-import { friendlyError, MODELS, testKey, type ModelId } from '../lib/ai'
+import { friendlyError, testKey } from '../lib/ai'
+import { provider, PROVIDERS, type ProviderId } from '../lib/providers'
 import { speechSupported, useVoices } from '../lib/speech'
 
 export const LEVELS = ['complete beginner', 'high school student', 'university student', 'professional'] as const
 
 export interface SettingsValue {
+  provider: ProviderId
   apiKey: string
   remember: boolean
-  model: ModelId
+  model: string
+  customModel?: boolean
   level: string
   voiceName?: string
 }
@@ -17,7 +20,10 @@ interface Props extends SettingsValue {
   showVoice?: boolean
 }
 
-export function Settings({ apiKey, remember, model, level, voiceName, onChange, showVoice }: Props) {
+export function Settings({ provider: providerId, apiKey, remember, model, level, voiceName, onChange, showVoice }: Props) {
+  const info = provider(providerId)
+  const known = info.models.some((m) => m.id === model)
+  const [custom, setCustom] = useState(!known)
   const [check, setCheck] = useState<{ ok: boolean; text: string } | null>(null)
   const [testing, setTesting] = useState(false)
   const voices = useVoices()
@@ -26,7 +32,7 @@ export function Settings({ apiKey, remember, model, level, voiceName, onChange, 
     setTesting(true)
     setCheck(null)
     try {
-      await testKey(apiKey, model)
+      await testKey(providerId, apiKey, model)
       setCheck({ ok: true, text: 'Key works.' })
     } catch (e) {
       setCheck({ ok: false, text: friendlyError(e) })
@@ -38,13 +44,30 @@ export function Settings({ apiKey, remember, model, level, voiceName, onChange, 
   return (
     <div className="settings">
       <label className="field">
-        <span>Anthropic API key</span>
+        <span>AI provider</span>
+        <select
+          value={providerId}
+          onChange={(e) => {
+            setCheck(null)
+            setCustom(false)
+            onChange({ provider: e.target.value as ProviderId })
+          }}
+        >
+          {PROVIDERS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span>{info.keyLabel}</span>
         <div className="row tight">
           <input
             type="password"
             autoComplete="off"
             spellCheck={false}
-            placeholder="sk-ant-..."
+            placeholder={info.keyPlaceholder}
             value={apiKey}
             onChange={(e) => {
               setCheck(null)
@@ -62,9 +85,9 @@ export function Settings({ apiKey, remember, model, level, voiceName, onChange, 
           </small>
         )}
         <small>
-          Stays in this browser and is sent only to Anthropic. Get one at{' '}
-          <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">
-            console.anthropic.com
+          Stays in this browser and is sent only to {info.name.replace(/ \(.*\)/, '')}. Get one at{' '}
+          <a href={info.keyUrl} target="_blank" rel="noreferrer">
+            {info.keyHost}
           </a>
           .
         </small>
@@ -76,13 +99,32 @@ export function Settings({ apiKey, remember, model, level, voiceName, onChange, 
       <div className="row">
         <label className="field">
           <span>AI model</span>
-          <select value={model} onChange={(e) => onChange({ model: e.target.value as ModelId })}>
-            {MODELS.map((m) => (
+          <select
+            value={custom ? '__custom' : model}
+            onChange={(e) => {
+              setCheck(null)
+              if (e.target.value === '__custom') setCustom(true)
+              else {
+                setCustom(false)
+                onChange({ model: e.target.value, customModel: false })
+              }
+            }}
+          >
+            {info.models.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
               </option>
             ))}
+            <option value="__custom">Other model ID...</option>
           </select>
+          {custom && (
+            <input
+              aria-label="Model ID"
+              placeholder="exact model ID"
+              value={known ? '' : model}
+              onChange={(e) => onChange({ model: e.target.value.trim(), customModel: true })}
+            />
+          )}
         </label>
         <label className="field">
           <span>Teach me as a</span>

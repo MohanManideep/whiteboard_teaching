@@ -308,3 +308,4 @@ button.link.danger { color: var(--marker-red); }
 .page-range em.bad { color: var(--marker-red); }
 .source-list .file-chip > div { min-width: 0; }
 .page-range em.warn-text { color: #92400e; }
+.settings .row { align-items: flex-start; }

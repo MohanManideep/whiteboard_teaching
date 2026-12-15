@@ -1,16 +1,13 @@
 import { useEffect, useState } from 'react'
 import {
   answerQuestion,
-  DEFAULT_MODEL,
   fetchLinks,
   friendlyError,
   gradeAnswer,
   makeLesson,
   makeOutline,
   makeQuiz,
-  MODELS,
   onUsage,
-  type ModelId,
   type TutorSettings,
 } from './lib/ai'
 import {
@@ -25,7 +22,8 @@ import {
   type TopicProgress,
 } from './lib/library'
 import { applyPageRanges, hasLinks, MAX_PAGES, materialBytes, materialTitle, parseRange, type Source } from './lib/material'
-import { loadKey, loadModel, loadPrefs, saveKey, saveModel, savePrefs } from './lib/storage'
+import { provider as providerInfo, type ProviderId } from './lib/providers'
+import { loadKey, loadModel, loadPrefs, loadProvider, saveKey, saveModel, savePrefs, saveProvider } from './lib/storage'
 import { Library } from './components/Library'
 import { LessonView } from './components/LessonView'
 import { QuizView } from './components/QuizView'
@@ -38,13 +36,11 @@ const BIG_MATERIAL = 5 * 1024 * 1024
 
 export default function App() {
   const prefs = loadPrefs()
-  const initialKey = loadKey()
+  const [providerId, setProviderId] = useState<ProviderId>(loadProvider)
+  const initialKey = loadKey(providerId)
   const [apiKey, setApiKey] = useState(initialKey.key)
   const [remember, setRemember] = useState(initialKey.remember)
-  const [model, setModel] = useState<ModelId>(() => {
-    const saved = loadModel()
-    return saved && MODELS.some((m) => m.id === saved) ? saved : DEFAULT_MODEL
-  })
+  const [model, setModel] = useState<string>(() => loadModel(providerId))
   const [level, setLevel] = useState<string>(prefs.level ?? LEVELS[0])
   const [voiceName, setVoiceName] = useState<string | undefined>(prefs.voiceName)
   const [showSettings, setShowSettings] = useState(false)
@@ -64,7 +60,7 @@ export default function App() {
   const [retry, setRetry] = useState<{ again: () => void } | null>(null)
   const [spent, setSpent] = useState(0)
 
-  const settings: TutorSettings = { apiKey, model, level }
+  const settings: TutorSettings = { provider: providerId, apiKey, model, level }
   const progress: TopicProgress | null = course && topic ? (course.topics[topic] ?? null) : null
 
   // Load the saved library, and reopen the last course after a page refresh.
@@ -92,14 +88,23 @@ export default function App() {
   }, [course])
 
   const updateSettings = (next: Partial<SettingsValue>) => {
+    if (next.provider && next.provider !== providerId) {
+      const k = loadKey(next.provider)
+      setProviderId(next.provider)
+      saveProvider(next.provider)
+      setApiKey(k.key)
+      setRemember(k.remember)
+      setModel(loadModel(next.provider))
+      return
+    }
     const key = next.apiKey ?? apiKey
     const rem = next.remember ?? remember
     if (next.apiKey !== undefined) setApiKey(next.apiKey)
     if (next.remember !== undefined) setRemember(next.remember)
-    if (next.apiKey !== undefined || next.remember !== undefined) saveKey(key, rem)
-    if (next.model) {
+    if (next.apiKey !== undefined || next.remember !== undefined) saveKey(providerId, key, rem)
+    if (next.model !== undefined) {
       setModel(next.model)
-      saveModel(next.model)
+      saveModel(providerId, next.model, next.customModel)
     }
     if (next.level) {
       setLevel(next.level)
@@ -273,7 +278,7 @@ export default function App() {
     )
   }
 
-  const keyLooksValid = apiKey.startsWith('sk-') && apiKey.length > 20
+  const keyLooksValid = providerInfo(providerId).looksValid(apiKey) && !!model
   const draftBytes = materialBytes({ sources: draft })
   const tooManyPages = draft.some((s) => {
     if (s.kind !== 'pdf' || !s.pages) return false
@@ -365,12 +370,17 @@ export default function App() {
           </div>
           <div className="card">
             <h2>2. Your AI key</h2>
-            <Settings apiKey={apiKey} remember={remember} model={model} level={level} onChange={updateSettings} />
+            <p className="hint">Use Anthropic, OpenAI or Google Gemini. Web links and live step-by-step streaming work best with Anthropic.</p>
+            <Settings provider={providerId} apiKey={apiKey} remember={remember} model={model} level={level} onChange={updateSettings} />
           </div>
           <button className="primary big" disabled={draft.length === 0 || !keyLooksValid || tooManyPages || !!busy} onClick={start}>
             Start learning
           </button>
-          {!keyLooksValid && apiKey && <p className="hint">That doesn't look like an Anthropic key (it should start with sk-ant-).</p>}
+          {!keyLooksValid && apiKey && (
+            <p className="hint">
+              That doesn't look like a valid {providerInfo(providerId).keyLabel} (it should look like {providerInfo(providerId).keyPlaceholder}).
+            </p>
+          )}
         </section>
       )}
 
@@ -466,6 +476,7 @@ export default function App() {
           <div className="card modal" role="dialog" aria-label="Settings" onClick={(e) => e.stopPropagation()}>
             <h2>Settings</h2>
             <Settings
+              provider={providerId}
               apiKey={apiKey}
               remember={remember}
               model={model}

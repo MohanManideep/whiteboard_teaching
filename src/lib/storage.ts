@@ -1,29 +1,44 @@
-import type { ModelId } from './ai'
+import { provider, type ProviderId } from './providers'
 
-const KEY = 'wbt.apiKey'
-const MODEL = 'wbt.model'
+const keyName = (p: ProviderId) => (p === 'anthropic' ? 'wbt.apiKey' : `wbt.apiKey.${p}`)
+const modelName = (p: ProviderId) => (p === 'anthropic' ? 'wbt.model' : `wbt.model.${p}`)
 
 /** Remembered keys live in localStorage; otherwise only in sessionStorage (cleared when the tab closes). */
-export function loadKey(): { key: string; remember: boolean } {
-  const saved = localStorage.getItem(KEY)
+export function loadKey(p: ProviderId): { key: string; remember: boolean } {
+  const saved = localStorage.getItem(keyName(p))
   if (saved) return { key: saved, remember: true }
-  return { key: sessionStorage.getItem(KEY) ?? '', remember: false }
+  return { key: sessionStorage.getItem(keyName(p)) ?? '', remember: false }
 }
 
-export function saveKey(key: string, remember: boolean): void {
-  localStorage.removeItem(KEY)
-  sessionStorage.removeItem(KEY)
+export function saveKey(p: ProviderId, key: string, remember: boolean): void {
+  localStorage.removeItem(keyName(p))
+  sessionStorage.removeItem(keyName(p))
   if (!key) return
-  if (remember) localStorage.setItem(KEY, key)
-  else sessionStorage.setItem(KEY, key)
+  if (remember) localStorage.setItem(keyName(p), key)
+  else sessionStorage.setItem(keyName(p), key)
 }
 
-export function loadModel(): ModelId | null {
-  return localStorage.getItem(MODEL) as ModelId | null
+/** The saved model, or the provider's recommended one. Old saved models that no longer exist are replaced. */
+export function loadModel(p: ProviderId): string {
+  const saved = localStorage.getItem(modelName(p))
+  const info = provider(p)
+  if (saved && (info.models.some((m) => m.id === saved) || localStorage.getItem(`${modelName(p)}.custom`))) return saved
+  return info.models[0].id
 }
 
-export function saveModel(model: ModelId): void {
-  localStorage.setItem(MODEL, model)
+export function saveModel(p: ProviderId, model: string, custom = false): void {
+  localStorage.setItem(modelName(p), model)
+  if (custom) localStorage.setItem(`${modelName(p)}.custom`, '1')
+  else localStorage.removeItem(`${modelName(p)}.custom`)
+}
+
+export function loadProvider(): ProviderId {
+  const p = localStorage.getItem('wbt.provider')
+  return p === 'openai' || p === 'gemini' ? p : 'anthropic'
+}
+
+export function saveProvider(p: ProviderId): void {
+  localStorage.setItem('wbt.provider', p)
 }
 
 const PREFS = 'wbt.prefs'
