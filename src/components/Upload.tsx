@@ -1,11 +1,20 @@
 import { useRef, useState } from 'react'
-import { materialFromText, readMaterial, type Material } from '../lib/material'
+import { ACCEPT, linkSource, readFile, textSource, topicSource, type Source } from '../lib/material'
 
 interface Props {
-  material: Material | null
-  onMaterial: (m: Material | null) => void
+  sources: Source[]
+  onChange: (sources: Source[]) => void
   onError: (message: string) => void
 }
+
+type Tab = 'topic' | 'file' | 'link' | 'paste'
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'topic', label: 'A topic' },
+  { id: 'file', label: 'Files / slides' },
+  { id: 'link', label: 'Web links' },
+  { id: 'paste', label: 'Paste text' },
+]
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -13,90 +22,155 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
-export function Upload({ material, onMaterial, onError }: Props) {
-  const input = useRef<HTMLInputElement>(null)
-  const [dragging, setDragging] = useState(false)
-  const [pasting, setPasting] = useState(false)
-  const [text, setText] = useState('')
+const ICON: Record<Source['kind'], string> = { pdf: 'PDF', text: 'TXT', link: 'WEB', topic: 'TOPIC' }
 
-  const handle = async (file: File | undefined) => {
-    if (!file) return
+const TOPIC_IDEAS = ['Photosynthesis', 'How neural networks learn', 'Bayes theorem', 'The French Revolution', 'Supply and demand']
+
+export function Upload({ sources, onChange, onError }: Props) {
+  const input = useRef<HTMLInputElement>(null)
+  const [tab, setTab] = useState<Tab>('topic')
+  const [dragging, setDragging] = useState(false)
+  const [reading, setReading] = useState(false)
+  const [value, setValue] = useState('')
+
+  const add = (more: Source[]) => onChange([...sources, ...more])
+
+  const addFiles = async (files: FileList | null | undefined) => {
+    if (!files?.length) return
+    setReading(true)
+    const added: Source[] = []
+    for (const file of Array.from(files)) {
+      try {
+        added.push(await readFile(file))
+      } catch (e) {
+        onError(e instanceof Error ? e.message : `Could not read ${file.name}.`)
+      }
+    }
+    setReading(false)
+    if (added.length) add(added)
+  }
+
+  const submit = () => {
+    const v = value.trim()
+    if (!v) return
     try {
-      onMaterial(await readMaterial(file))
+      if (tab === 'topic') add([topicSource(v)])
+      if (tab === 'paste') add([textSource(v)])
+      if (tab === 'link') add(v.split(/\s+/).filter(Boolean).map(linkSource))
+      setValue('')
     } catch (e) {
-      onError(e instanceof Error ? e.message : 'Could not read that file.')
+      onError(e instanceof Error ? e.message : 'That did not work.')
     }
   }
 
-  if (material) {
-    return (
-      <div className="file-chip">
-        <span className="file-icon">{material.kind === 'pdf' ? 'PDF' : 'TXT'}</span>
-        <div>
-          <strong>{material.name}</strong>
-          <small>{formatSize(material.sizeBytes)}</small>
-        </div>
-        <button className="link" onClick={() => onMaterial(null)}>
-          Change
-        </button>
-      </div>
-    )
-  }
-
-  if (pasting) {
-    return (
-      <div className="paste">
-        <textarea
-          placeholder="Paste your notes, a chapter, or an article here..."
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={8}
-        />
-        <div className="row end">
-          <button className="link" onClick={() => setPasting(false)}>
-            Upload a file instead
-          </button>
-          <button className="primary" disabled={!text.trim()} onClick={() => onMaterial(materialFromText(text))}>
-            Use this text
-          </button>
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div
-      className={`dropzone ${dragging ? 'dragging' : ''}`}
-      onClick={() => input.current?.click()}
-      onDragOver={(e) => {
-        e.preventDefault()
-        setDragging(true)
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={(e) => {
-        e.preventDefault()
-        setDragging(false)
-        handle(e.dataTransfer.files[0])
-      }}
-    >
-      <input
-        ref={input}
-        type="file"
-        hidden
-        accept=".pdf,.txt,.md,.markdown,.tex,.csv,.html,application/pdf,text/*"
-        onChange={(e) => handle(e.target.files?.[0])}
-      />
-      <strong>Drop your study material here</strong>
-      <span>or click to choose a PDF or text file</span>
-      <button
-        className="link"
-        onClick={(e) => {
-          e.stopPropagation()
-          setPasting(true)
-        }}
-      >
-        or paste text
-      </button>
+    <div className="sources">
+      {sources.length > 0 && (
+        <ul className="source-list">
+          {sources.map((s, i) => (
+            <li key={i} className="file-chip">
+              <span className="file-icon">{ICON[s.kind]}</span>
+              <div>
+                <strong>{s.name}</strong>
+                <small>
+                  {s.kind === 'link' ? 'Read when you start' : s.kind === 'topic' ? 'Taught from the AI’s own knowledge' : formatSize(s.sizeBytes)}
+                </small>
+              </div>
+              <button className="link" onClick={() => onChange(sources.filter((_, j) => j !== i))} aria-label={`Remove ${s.name}`}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="tabs" role="tablist">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
+            className={tab === t.id ? 'tab active' : 'tab'}
+            onClick={() => {
+              setTab(t.id)
+              setValue('')
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'file' && (
+        <div
+          className={`dropzone ${dragging ? 'dragging' : ''}`}
+          role="button"
+          tabIndex={0}
+          onClick={() => input.current?.click()}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && input.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault()
+            setDragging(true)
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            setDragging(false)
+            addFiles(e.dataTransfer.files)
+          }}
+        >
+          <input ref={input} type="file" hidden multiple accept={ACCEPT} onChange={(e) => addFiles(e.target.files)} />
+          <strong>{reading ? 'Reading...' : 'Drop files here, or click to choose'}</strong>
+          <span>PDF, PowerPoint slides (.pptx), Word (.docx) or text. You can add several.</span>
+        </div>
+      )}
+
+      {tab === 'paste' && (
+        <div className="paste">
+          <textarea
+            placeholder="Paste your notes, a chapter, or an article here..."
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            rows={7}
+          />
+          <div className="row end">
+            <button className="primary" disabled={!value.trim()} onClick={submit}>
+              Add this text
+            </button>
+          </div>
+        </div>
+      )}
+
+      {(tab === 'topic' || tab === 'link') && (
+        <form
+          className="ask"
+          onSubmit={(e) => {
+            e.preventDefault()
+            submit()
+          }}
+        >
+          <input
+            aria-label={tab === 'topic' ? 'Topic to learn' : 'Web link'}
+            placeholder={tab === 'topic' ? 'What do you want to learn? e.g. Fourier transforms' : 'https://... (paste one or more links)'}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+          <button className="primary" disabled={!value.trim()}>
+            Add
+          </button>
+        </form>
+      )}
+
+      {tab === 'topic' && sources.length === 0 && (
+        <div className="ideas">
+          {TOPIC_IDEAS.map((t) => (
+            <button key={t} className="chip" onClick={() => add([topicSource(t)])}>
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === 'link' && <p className="hint">Articles, docs and Wikipedia pages work best. Pages behind a login can’t be read.</p>}
     </div>
   )
 }

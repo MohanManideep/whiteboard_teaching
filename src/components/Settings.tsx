@@ -1,28 +1,66 @@
-import { MODELS, type ModelId } from '../lib/ai'
+import { useState } from 'react'
+import { friendlyError, MODELS, testKey, type ModelId } from '../lib/ai'
+import { speechSupported, useVoices } from '../lib/speech'
 
 export const LEVELS = ['complete beginner', 'high school student', 'university student', 'professional'] as const
 
-interface Props {
+export interface SettingsValue {
   apiKey: string
   remember: boolean
   model: ModelId
   level: string
-  onChange: (next: { apiKey?: string; remember?: boolean; model?: ModelId; level?: string }) => void
+  voiceName?: string
 }
 
-export function Settings({ apiKey, remember, model, level, onChange }: Props) {
+interface Props extends SettingsValue {
+  onChange: (next: Partial<SettingsValue>) => void
+  showVoice?: boolean
+}
+
+export function Settings({ apiKey, remember, model, level, voiceName, onChange, showVoice }: Props) {
+  const [check, setCheck] = useState<{ ok: boolean; text: string } | null>(null)
+  const [testing, setTesting] = useState(false)
+  const voices = useVoices()
+
+  const test = async () => {
+    setTesting(true)
+    setCheck(null)
+    try {
+      await testKey(apiKey, model)
+      setCheck({ ok: true, text: 'Key works.' })
+    } catch (e) {
+      setCheck({ ok: false, text: friendlyError(e) })
+    } finally {
+      setTesting(false)
+    }
+  }
+
   return (
     <div className="settings">
       <label className="field">
         <span>Anthropic API key</span>
-        <input
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="sk-ant-..."
-          value={apiKey}
-          onChange={(e) => onChange({ apiKey: e.target.value.trim() })}
-        />
+        <div className="row tight">
+          <input
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="sk-ant-..."
+            value={apiKey}
+            onChange={(e) => {
+              setCheck(null)
+              onChange({ apiKey: e.target.value.trim() })
+            }}
+          />
+          <button type="button" onClick={test} disabled={!apiKey || testing}>
+            {testing ? 'Testing...' : 'Test key'}
+          </button>
+        </div>
+        {check && (
+          <small className={check.ok ? 'ok' : 'bad'} role="status">
+            {check.ok ? '✓ ' : '✗ '}
+            {check.text}
+          </small>
+        )}
         <small>
           Stays in this browser and is sent only to Anthropic. Get one at{' '}
           <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">
@@ -57,6 +95,19 @@ export function Settings({ apiKey, remember, model, level, onChange }: Props) {
           </select>
         </label>
       </div>
+      {showVoice && speechSupported && voices.length > 0 && (
+        <label className="field">
+          <span>Read-aloud voice</span>
+          <select value={voiceName ?? ''} onChange={(e) => onChange({ voiceName: e.target.value || undefined })}>
+            <option value="">Browser default</option>
+            {voices.map((v) => (
+              <option key={v.name} value={v.name}>
+                {v.name} ({v.lang})
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </div>
   )
 }

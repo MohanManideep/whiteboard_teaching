@@ -6,19 +6,24 @@ Upload your study material, add your own Anthropic API key, and an AI tutor teac
 
 ## Features
 
-- Upload a PDF or text file, or paste notes.
-- The tutor splits the material into topics. Pick one to learn.
+- **Learn from anything:** just type a topic, upload PDFs, PowerPoint slides (.pptx), Word (.docx) or text files, paste notes, or add web links. Mix several sources in one course.
+- The tutor plans the topics. Pick one to learn, or name your own.
+- Lessons stream in: the first steps appear while the rest are still being written.
 - Each step is "handwritten" on the whiteboard: headings, notes, formulas (LaTeX), flow diagrams and comparison tables.
-- Next, back, replay, "show all", and drawing speed controls. Arrow keys move between steps.
-- Ask a question at any step. The answer is drawn as a new step.
-- Optional read-aloud using your browser's built-in voices.
-- Choose the learner level and the model (Opus, Sonnet or Haiku).
+- Next, back, replay, "show all", speed, autoplay and keyboard controls (arrows / space, R to replay).
+- Read-aloud with a choice of voice; the drawing keeps pace with the voice.
+- Ask a question at any step, or answer the quick-check questions and get graded feedback.
+- End-of-topic quiz with key takeaways; finished topics are ticked off.
+- Everything is saved in your browser: reload or come back later and continue where you left off.
+- Download lesson notes (Markdown) or print / save them as PDF.
+- Test your key before starting, and see the estimated API cost of your session.
 
 ## Privacy
 
 - Runs entirely in the browser. There is no backend.
+- Courses and lessons are saved in your browser's IndexedDB, on this device only.
 - Your API key is kept in the browser (session storage, or local storage if you tick "remember") and is sent only to `api.anthropic.com`.
-- Your material is sent to the Anthropic API to create the lessons.
+- Your material is sent to the Anthropic API to create the lessons. Web links are read by Anthropic's web fetch tool.
 
 ## Run locally
 

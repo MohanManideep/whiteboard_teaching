@@ -55,3 +55,26 @@ export type Step = z.infer<typeof StepSchema>
 export type Outline = z.infer<typeof OutlineSchema>
 export type Lesson = z.infer<typeof LessonSchema>
 export type Answer = z.infer<typeof AnswerSchema>
+
+export const GradeSchema = z.object({
+  verdict: z.enum(['correct', 'partly', 'incorrect']),
+  feedback: z.string().describe('Spoken feedback on the answer: what was right, what was missing, and the correct idea. 2 to 5 sentences.'),
+  board: z.array(BoardItemSchema).describe('0 to 4 whiteboard items that show the correct answer. Empty if not needed.'),
+})
+
+export const QuizSchema = z.object({
+  questions: z
+    .array(
+      z.object({
+        question: z.string(),
+        options: z.array(z.string()).describe('Exactly 4 answer options.'),
+        answer: z.number().int().describe('Index (0 to 3) of the correct option.'),
+        explanation: z.string().describe('One or two sentences on why that answer is right.'),
+      }),
+    )
+    .describe('4 to 6 multiple-choice questions that test understanding, not just recall.'),
+  summary: z.array(z.string()).describe('3 to 6 short key takeaways from the lesson.'),
+})
+
+export type Grade = z.infer<typeof GradeSchema>
+export type Quiz = z.infer<typeof QuizSchema>

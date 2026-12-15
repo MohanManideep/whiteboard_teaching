@@ -190,3 +190,11 @@ export function BoardItemView(props: Props) {
       return <PlainText {...props} />
   }
 }
+
+/** Rough time in ms to draw a whole board at speed 1, used to keep the drawing in step with the voice. */
+export function boardDuration(items: BoardItem[]): number {
+  return items.reduce((total, item) => {
+    const texts = item.items.length ? [item.text, ...item.items] : [item.text]
+    return total + texts.reduce((t, s) => t + (s ? Math.min(4000, 250 + visibleLength(s) * 32) : 0), 0)
+  }, 0)
+}

@@ -1,16 +1,33 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
+import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
+import { partialParse } from '@anthropic-ai/sdk/_vendor/partial-json-parser/parser'
 import type { z } from 'zod/v4'
-import { documentBlock, type Material } from './material'
-import { AnswerSchema, LessonSchema, OutlineSchema, type Answer, type Lesson, type Outline, type Step } from './schema'
+import { isTopicOnly, materialBlocks, type Material, type Source } from './material'
+import {
+  AnswerSchema,
+  GradeSchema,
+  LessonSchema,
+  OutlineSchema,
+  QuizSchema,
+  StepSchema,
+  type Answer,
+  type Grade,
+  type Lesson,
+  type Outline,
+  type Quiz,
+  type Step,
+} from './schema'
+
+import type * as Beta from "@anthropic-ai/sdk/resources/beta/messages/messages"
 
 export const MODELS = [
-  { id: 'claude-opus-5-5', label: 'Opus 5.5 (best)' },
-  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5 (faster)' },
-  { id: 'claude-haiku-5-5', label: 'Haiku 5.5 (cheapest)' },
+  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5 (recommended)', input: 2, output: 10 },
+  { id: 'claude-opus-5-5', label: 'Opus 5.5 (best, ~2x cost)', input: 4, output: 20 },
+  { id: 'claude-haiku-5-5', label: 'Haiku 5.5 (cheapest)', input: 0.1, output: 0.5 },
 ] as const
 
 export type ModelId = (typeof MODELS)[number]['id']
+export const DEFAULT_MODEL: ModelId = 'claude-sonnet-5-5'
 
 export interface TutorSettings {
   apiKey: string
@@ -18,8 +35,25 @@ export interface TutorSettings {
   level: string
 }
 
+/** Running cost of all requests in this browser tab, in US dollars. */
+type UsageListener = (dollars: number) => void
+let usageListener: UsageListener | null = null
+export function onUsage(listener: UsageListener | null) {
+  usageListener = listener
+}
+
+function recordUsage(model: string, usage: Beta.BetaUsage) {
+  const price = MODELS.find((m) => m.id === model) ?? MODELS[0]
+  const input =
+    (usage.input_tokens ?? 0) +
+    (usage.cache_creation_input_tokens ?? 0) * 1.25 +
+    (usage.cache_read_input_tokens ?? 0) * 0.1
+  const dollars = (input * price.input + (usage.output_tokens ?? 0) * price.output) / 1_000_000
+  usageListener?.(dollars)
+}
+
 const SYSTEM = `You are a patient, expert tutor teaching on a whiteboard.
-You teach only from the study material the learner provides. If something is not in the material, say so briefly and explain from general knowledge only when it helps understanding.
+Teach from the study material the learner provides. If something is not in the material, say so briefly and explain from general knowledge only when it helps understanding. When the learner gives only a topic, teach it from your own knowledge and be accurate.
 Teach step by step: start simple, build up, use concrete examples, and connect each step to the previous one.
 Whiteboard items are like real board notes: short phrases, key formulas, small diagrams. Put the full explanation in the narration.
 Write math in LaTeX. Never invent page numbers or quotes.`
@@ -29,55 +63,168 @@ function client(apiKey: string): Anthropic {
   return new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 })
 }
 
+/** Haiku has no server-side refusal fallback; the others fall back to another model if a safety check declines. */
+function fallbackParams(model: ModelId) {
+  return model === 'claude-haiku-5-5'
+    ? {}
+    : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
+}
+
+function baseMessages(settings: TutorSettings, material: Material, history: Beta.BetaMessageParam[], instruction: string) {
+  const messages: Beta.BetaMessageParam[] = [
+    {
+      role: 'user',
+      content: [...(materialBlocks(material) as Beta.BetaContentBlockParam[]), { type: 'text', text: `Learner level: ${settings.level || 'beginner'}.` }],
+    },
+    { role: 'assistant', content: isTopicOnly(material) ? 'I am ready to teach this topic.' : 'I have read the material and I am ready to teach it.' },
+    ...history,
+    { role: 'user', content: instruction },
+  ]
+  return messages
+}
+
+function checkStop(stop: string | null) {
+  if (stop === 'refusal') throw new Error('The AI declined this request. Try a different topic or rephrase your question.')
+  if (stop === 'max_tokens') throw new Error('The answer was too long and got cut off. Try a narrower topic.')
+}
+
 async function ask<T>(
   settings: TutorSettings,
   material: Material,
   instruction: string,
   schema: z.ZodType<T>,
-  history: Anthropic.MessageParam[] = [],
+  history: Beta.BetaMessageParam[] = [],
 ): Promise<T> {
-  const messages: Anthropic.MessageParam[] = [
-    {
-      role: 'user',
-      content: [documentBlock(material), { type: 'text', text: `Learner level: ${settings.level || 'beginner'}.` }],
-    },
-    { role: 'assistant', content: 'I have read the material and I am ready to teach it.' },
-    ...history,
-    { role: 'user', content: instruction },
-  ]
-  const response = await client(settings.apiKey).messages.parse({
+  const response = await client(settings.apiKey).beta.messages.parse({
     model: settings.model,
     max_tokens: 16000,
     system: SYSTEM,
-    messages,
-    output_config: { effort: 'medium', format: zodOutputFormat(schema) },
+    messages: baseMessages(settings, material, history, instruction),
+    output_config: { effort: 'medium', format: betaZodOutputFormat(schema) },
+    ...fallbackParams(settings.model),
   })
-  if (response.stop_reason === 'refusal') {
-    throw new Error('The AI declined this request. Try a different topic or rephrase your question.')
-  }
-  if (response.stop_reason === 'max_tokens') {
-    throw new Error('The answer was too long and got cut off. Try a narrower topic.')
-  }
+  recordUsage(response.model, response.usage)
+  checkStop(response.stop_reason)
   if (!response.parsed_output) throw new Error('The AI returned an answer in an unexpected format. Please try again.')
-  return response.parsed_output
+  return response.parsed_output as T
+}
+
+/** Checks the key and model access without spending tokens. */
+export async function testKey(apiKey: string, model: ModelId): Promise<void> {
+  await client(apiKey).models.retrieve(model)
+}
+
+/**
+ * Web links are turned into text notes once, with Anthropic's web fetch tool,
+ * so later requests do not fetch the pages again.
+ */
+export async function fetchLinks(settings: TutorSettings, material: Material, onStatus: (s: string) => void): Promise<Material> {
+  const sources: Source[] = []
+  for (const s of material.sources) {
+    if (s.kind !== 'link') {
+      sources.push(s)
+      continue
+    }
+    onStatus(`Reading ${s.name}...`)
+    sources.push(await fetchLink(settings, s.url))
+  }
+  return { sources }
+}
+
+async function fetchLink(settings: TutorSettings, url: string): Promise<Source> {
+  const api = client(settings.apiKey)
+  const messages: Beta.BetaMessageParam[] = [
+    {
+      role: 'user',
+      content:
+        `Fetch this page: ${url}\n\n` +
+        'Then write complete study notes of its content in Markdown: every heading, definition, explanation, formula (LaTeX), example, list and table, in the original order. ' +
+        'Keep all the facts; leave out navigation, ads and cookie banners. Reply with the notes only. ' +
+        'If the page cannot be fetched or has no real content, reply with exactly: FETCH_FAILED',
+    },
+  ]
+  let text = ''
+  for (let turn = 0; turn < 4; turn++) {
+    const response = await api.beta.messages.create({
+      model: settings.model,
+      max_tokens: 16000,
+      messages,
+      tools: [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 3 }],
+      output_config: { effort: 'low' },
+      ...fallbackParams(settings.model),
+    })
+    recordUsage(response.model, response.usage)
+    checkStop(response.stop_reason === 'max_tokens' ? null : response.stop_reason)
+    text += response.content.map((b) => (b.type === 'text' ? b.text : '')).join('')
+    if (response.stop_reason !== 'pause_turn') break
+    messages.push({ role: 'assistant', content: response.content })
+  }
+  if (!text.trim() || text.includes('FETCH_FAILED')) {
+    throw new Error(`Could not read ${url}. The page may block bots or need a login. Try saving it as a PDF and uploading it instead.`)
+  }
+  return { kind: 'text', name: url, url, data: text.trim(), sizeBytes: new Blob([text]).size }
 }
 
 export function makeOutline(settings: TutorSettings, material: Material): Promise<Outline> {
   return ask(
     settings,
     material,
-    'Split this material into teachable topics, in learning order. Return the outline.',
+    isTopicOnly(material)
+      ? 'Plan a short course on this. Split it into teachable topics, in learning order. Return the outline.'
+      : 'Split this material into teachable topics, in learning order. Return the outline.',
     OutlineSchema,
   )
 }
 
-export function makeLesson(settings: TutorSettings, material: Material, topic: string, focus: string): Promise<Lesson> {
+/**
+ * Streams a lesson: `onSteps` is called with each newly finished step list,
+ * so the first steps can be shown while the rest are still being written.
+ */
+export async function makeLesson(
+  settings: TutorSettings,
+  material: Material,
+  topic: string,
+  focus: string,
+  onSteps: (title: string, steps: Step[]) => void,
+): Promise<Lesson> {
   const extra = focus.trim() ? `\nThe learner especially wants: ${focus.trim()}` : ''
-  return ask(
-    settings,
-    material,
-    `Teach this topic on the whiteboard, step by step: "${topic}".${extra}\nReturn the lesson.`,
-    LessonSchema,
+  const stream = client(settings.apiKey).beta.messages.stream({
+    model: settings.model,
+    max_tokens: 32000,
+    system: SYSTEM,
+    messages: baseMessages(settings, material, [], `Teach this topic on the whiteboard, step by step: "${topic}".${extra}\nReturn the lesson.`),
+    output_config: { effort: 'medium', format: betaZodOutputFormat(LessonSchema) },
+    ...fallbackParams(settings.model),
+  })
+  let json = ''
+  let shown = 0
+  stream.on('text', (delta) => {
+    json += delta
+    let partial: Partial<Lesson> | undefined
+    try {
+      partial = partialParse(json) as Partial<Lesson>
+    } catch {
+      return
+    }
+    const steps = partial?.steps ?? []
+    // Every step except the last is complete once a later one has started.
+    const done = steps.slice(0, -1).filter((s) => StepSchema.safeParse(s).success)
+    if (done.length > shown) {
+      shown = done.length
+      onSteps(partial?.title ?? topic, done)
+    }
+  })
+  const message = await stream.finalMessage()
+  recordUsage(message.model, message.usage)
+  checkStop(message.stop_reason)
+  if (!message.parsed_output) throw new Error('The AI returned an answer in an unexpected format. Please try again.')
+  return message.parsed_output as Lesson
+}
+
+function lessonContext(lesson: Lesson, current: Step): string {
+  return (
+    `We are in the lesson "${lesson.title}". Steps: ${lesson.steps.map((s, i) => `${i + 1}. ${s.title}`).join('; ')}.\n` +
+    `The board currently shows the step "${current.title}". The narration was: ${current.narration}`
   )
 }
 
@@ -89,31 +236,56 @@ export function answerQuestion(
   question: string,
   previous: { question: string; reply: string }[],
 ): Promise<Answer> {
-  const context =
-    `We are in the lesson "${lesson.title}". Steps so far: ${lesson.steps.map((s, i) => `${i + 1}. ${s.title}`).join('; ')}.\n` +
-    `The board currently shows the step "${current.title}". The narration was: ${current.narration}`
-  const history: Anthropic.MessageParam[] = previous.flatMap((p) => [
+  const history: Beta.BetaMessageParam[] = previous.flatMap((p) => [
     { role: 'user' as const, content: p.question },
     { role: 'assistant' as const, content: p.reply },
   ])
   return ask(
     settings,
     material,
-    `${context}\n\nThe learner asks: ${question}\nAnswer it and, if it helps, draw on the board.`,
+    `${lessonContext(lesson, current)}\n\nThe learner asks: ${question}\nAnswer it and, if it helps, draw on the board.`,
     AnswerSchema,
     history,
   )
 }
 
+export function gradeAnswer(
+  settings: TutorSettings,
+  material: Material,
+  lesson: Lesson,
+  current: Step,
+  answer: string,
+): Promise<Grade> {
+  return ask(
+    settings,
+    material,
+    `${lessonContext(lesson, current)}\n\nYou asked the check question: "${current.check}"\nThe learner answered: "${answer}"\n` +
+      'Grade the answer kindly but honestly, explain the correct idea, and draw it on the board if that helps.',
+    GradeSchema,
+  )
+}
+
+export function makeQuiz(settings: TutorSettings, material: Material, lesson: Lesson): Promise<Quiz> {
+  return ask(
+    settings,
+    material,
+    `The learner just finished the lesson "${lesson.title}" with these steps: ` +
+      `${lesson.steps.map((s) => `${s.title}: ${s.narration}`).join(' | ')}\n` +
+      'Write a short end-of-lesson quiz and the key takeaways. Vary which option is correct.',
+    QuizSchema,
+  )
+}
+
 export function friendlyError(err: unknown): string {
   if (err instanceof Anthropic.AuthenticationError) return 'Your API key was not accepted. Please check it and try again.'
-  if (err instanceof Anthropic.PermissionDeniedError) return 'Your API key does not have access to this model.'
+  if (err instanceof Anthropic.PermissionDeniedError) return 'Your API key does not have access to this model or feature.'
+  if (err instanceof Anthropic.NotFoundError) return 'This model is not available for your API key. Pick another model in Settings.'
   if (err instanceof Anthropic.RateLimitError) return 'Rate limit reached. Wait a minute and try again.'
   if (err instanceof Anthropic.BadRequestError) {
     const msg = err.message.toLowerCase()
     if (msg.includes('credit')) return 'Your Anthropic account is out of credit.'
     if (msg.includes('too long') || msg.includes('too large') || msg.includes('page')) {
-      return 'This material is too large for one request. Try a smaller file.'
+      return 'This material is too large for one request. Try a smaller file or fewer files.'
     }
     return `The request was rejected: ${err.message}`
   }

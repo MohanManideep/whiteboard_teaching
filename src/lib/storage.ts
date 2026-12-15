@@ -25,3 +25,24 @@ export function loadModel(): ModelId | null {
 export function saveModel(model: ModelId): void {
   localStorage.setItem(MODEL, model)
 }
+
+const PREFS = 'wbt.prefs'
+
+export interface Prefs {
+  level?: string
+  speed?: number
+  voice?: boolean
+  voiceName?: string
+}
+
+export function loadPrefs(): Prefs {
+  try {
+    return JSON.parse(localStorage.getItem(PREFS) ?? '{}') as Prefs
+  } catch {
+    return {}
+  }
+}
+
+export function savePrefs(update: Prefs): void {
+  localStorage.setItem(PREFS, JSON.stringify({ ...loadPrefs(), ...update }))
+}
