@@ -309,3 +309,4 @@ button.link.danger { color: var(--marker-red); }
 .source-list .file-chip > div { min-width: 0; }
 .page-range em.warn-text { color: #92400e; }
 .settings .row { align-items: flex-start; }
+.loader .activity { font-weight: 400; color: var(--accent); font-size: 0.9rem; margin: 0 0 6px; }

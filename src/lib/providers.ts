@@ -118,6 +118,9 @@ function documentsAsText(m: Material, intro: string): { pdfs: { name: string; da
   return { pdfs, text: [...docs, head, intro].join('\n\n') }
 }
 
+/** What the AI is doing right now, shown on the loading screen. */
+export type Activity = { kind: 'waiting' } | { kind: 'thinking' } | { kind: 'writing'; chars: number } | { kind: 'retrying'; attempt: number }
+
 export interface Turn {
   role: 'user' | 'assistant'
   text: string
@@ -130,7 +133,8 @@ export interface CallResult {
   outputTokens: number
 }
 
-const IDLE_MS = 90_000
+const IDLE_MS = 180_000
+const BUSY_RETRY_MS = [3000, 8000, 15000]
 const NETWORK_MSG =
   'The connection to the AI service dropped. Check your internet, keep this page open while it works, and try again.'
 
@@ -144,8 +148,10 @@ async function streamSSE(
   headers: Record<string, string>,
   body: unknown,
   onEvent: (data: Record<string, unknown>, event: string) => void,
+  onActivity?: (a: Activity) => void,
 ): Promise<void> {
   const started = Date.now()
+  let busyRetries = 0
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController()
     let idle = setTimeout(() => controller.abort(), IDLE_MS)
@@ -163,8 +169,18 @@ async function streamSSE(
       })
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } }
-        throw new ProviderError(res.status, json.error?.message ?? `Request failed (${res.status}).`)
+        const msg = json.error?.message ?? `Request failed (${res.status}).`
+        // Overloaded or briefly unavailable: wait and try again a few times.
+        const busy = res.status === 503 || res.status === 500 || res.status === 529 || (res.status === 429 && !/quota|billing/i.test(msg))
+        if (busy && busyRetries < BUSY_RETRY_MS.length) {
+          onActivity?.({ kind: 'retrying', attempt: busyRetries + 1 })
+          await new Promise((r) => setTimeout(r, BUSY_RETRY_MS[busyRetries++]))
+          attempt--
+          continue
+        }
+        throw new ProviderError(res.status, msg)
       }
+      onActivity?.({ kind: 'waiting' })
       const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
       let buffer = ''
       for (;;) {
@@ -197,7 +213,7 @@ async function streamSSE(
       if (!(e instanceof TypeError || (e instanceof DOMException && e.name === 'AbortError'))) throw e
       if (attempt === 0 && !received) continue
       const secs = Math.round((Date.now() - started) / 1000)
-      const why = e instanceof DOMException ? 'no reply from the AI for 90 s' : `${(e as Error).message}${received ? ', mid-answer' : ''}`
+      const why = e instanceof DOMException ? 'no reply from the AI for 3 minutes' : `${(e as Error).message}${received ? ', mid-answer' : ''}`
       throw new ProviderError(0, `${NETWORK_MSG} (Details: ${why}, after ${secs} s.)`)
     } finally {
       clearTimeout(idle)
@@ -238,10 +254,13 @@ async function callOpenAI(c: OtherCall): Promise<CallResult> {
       if (type === 'response.output_text.delta') {
         out += data.delta as string
         c.onText?.(out)
-      } else if (type === 'response.refusal.delta' || type === 'response.refusal.done') refused = true
+        c.onActivity?.({ kind: 'writing', chars: out.length })
+      } else if (type.startsWith('response.reasoning')) c.onActivity?.({ kind: 'thinking' })
+      else if (type === 'response.refusal.delta' || type === 'response.refusal.done') refused = true
       else if (type === 'response.completed' || type === 'response.incomplete' || type === 'response.failed') final = data.response as Record<string, unknown>
       else if (type === 'error') throw new ProviderError(400, (data.message as string) ?? 'The AI service returned an error.')
     },
+    c.onActivity,
   )
   if (refused) throw new Error('The AI declined this request. Try a different topic or rephrase your question.')
   const done = (final ?? {}) as { status?: string; error?: { message?: string }; usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } } }
@@ -264,7 +283,8 @@ async function callGemini(c: OtherCall): Promise<CallResult> {
   const generationConfig = {
     ...(c.schema ? { responseMimeType: 'application/json', responseJsonSchema: jsonSchema(c.schema) } : {}),
     // Light thinking keeps answers quick; custom model IDs may not support this setting.
-    ...(known ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
+    // includeThoughts streams short thought summaries, so the connection never sits silent.
+    ...(known ? { thinkingConfig: { thinkingLevel: 'low', includeThoughts: true } } : {}),
   }
   const body = {
     system_instruction: { parts: [{ text: c.system }] },
@@ -280,14 +300,17 @@ async function callGemini(c: OtherCall): Promise<CallResult> {
   await streamSSE(url, { 'x-goog-api-key': c.apiKey }, body, (data) => {
     if ((data.promptFeedback as { blockReason?: string } | undefined)?.blockReason) blocked = true
     const cand = ((data.candidates as Candidate[] | undefined) ?? [])[0]
-    const piece = (cand?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('')
+    const parts = cand?.content?.parts ?? []
+    if (parts.some((p) => p.thought)) c.onActivity?.({ kind: 'thinking' })
+    const piece = parts.filter((p) => !p.thought).map((p) => p.text ?? '').join('')
     if (piece) {
       out += piece
       c.onText?.(out)
+      c.onActivity?.({ kind: 'writing', chars: out.length })
     }
     if (cand?.finishReason) finish = cand.finishReason
     if (data.usageMetadata) usage = data.usageMetadata as typeof usage
-  })
+  }, c.onActivity)
   if (blocked || finish === 'SAFETY' || finish === 'PROHIBITED_CONTENT') {
     throw new Error('The AI declined this request. Try a different topic or rephrase your question.')
   }
@@ -315,6 +338,7 @@ export interface OtherCall {
   web?: boolean
   /** Called with the full text so far, as it streams in. */
   onText?: (text: string) => void
+  onActivity?: (a: Activity) => void
 }
 
 export function callOther(c: OtherCall): Promise<CallResult> {

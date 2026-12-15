@@ -7,6 +7,7 @@ import {
   makeLesson,
   makeOutline,
   makeQuiz,
+  onActivity,
   onUsage,
   type TutorSettings,
 } from './lib/ai'
@@ -59,6 +60,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState<{ again: () => void } | null>(null)
   const [spent, setSpent] = useState(0)
+  const [activity, setActivity] = useState('')
 
   const settings: TutorSettings = { provider: providerId, apiKey, model, level }
   const progress: TopicProgress | null = course && topic ? (course.topics[topic] ?? null) : null
@@ -74,7 +76,21 @@ export default function App() {
       }
     })
     onUsage((dollars) => setSpent((s) => s + dollars))
-    return () => onUsage(null)
+    onActivity((a) =>
+      setActivity(
+        a.kind === 'thinking'
+          ? 'The AI is thinking...'
+          : a.kind === 'writing'
+            ? `Writing... (${a.chars} characters so far)`
+            : a.kind === 'retrying'
+              ? `The AI service is busy. Trying again (${a.attempt} of 3)...`
+              : 'Connected. Waiting for the AI...',
+      ),
+    )
+    return () => {
+      onUsage(null)
+      onActivity(null)
+    }
   }, [])
 
   // Save the course whenever it changes.
@@ -123,6 +139,7 @@ export default function App() {
 
   const run = async (label: string, task: () => Promise<void>, again: () => void) => {
     setError(null)
+    setActivity('')
     setBusy(label)
     try {
       await task()
@@ -166,6 +183,7 @@ export default function App() {
       return
     }
     setError(null)
+    setActivity('')
     setBusy(`Preparing the lesson on "${name}"...`)
     setGenerating(true)
     let started = false
@@ -466,6 +484,7 @@ export default function App() {
           <div className="loader">
             <div className="scribble" aria-hidden />
             <p>{busy}</p>
+            {activity && <p className="activity">{activity}</p>}
             <small>
               {generating ? 'The first steps appear as soon as they are written.' : 'This can take up to a minute.'} Keep this page open
               meanwhile.

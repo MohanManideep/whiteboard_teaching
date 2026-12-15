@@ -3,7 +3,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { partialParse } from '@anthropic-ai/sdk/_vendor/partial-json-parser/parser'
 import type { z } from 'zod/v4'
 import { isTopicOnly, materialBlocks, type Material, type Source } from './material'
-import { callOther, provider, ProviderError, testOtherKey, type ProviderId, type Turn } from './providers'
+import { callOther, provider, ProviderError, testOtherKey, type Activity, type ProviderId, type Turn } from './providers'
 import {
   AnswerSchema,
   GradeSchema,
@@ -34,6 +34,12 @@ let usageListener: UsageListener | null = null
 export function onUsage(listener: UsageListener | null) {
   usageListener = listener
 }
+
+let activityListener: ((a: Activity) => void) | null = null
+export function onActivity(listener: ((a: Activity) => void) | null) {
+  activityListener = listener
+}
+const activity = (a: Activity) => activityListener?.(a)
 
 function recordTokens(p: ProviderId, model: string, input: number, cacheWrite: number, cacheRead: number, output: number) {
   const price = provider(p).models.find((m) => model.startsWith(m.id))
@@ -70,6 +76,7 @@ async function askOther<T>(
     instruction,
     schema,
     onText,
+    onActivity: activity,
   })
   recordTokens(p, settings.model, r.inputTokens, 0, r.cachedTokens, r.outputTokens)
   try {
@@ -179,6 +186,7 @@ async function fetchLink(settings: TutorSettings, url: string): Promise<Source> 
       instruction: prompt,
       schema: null,
       web: true,
+      onActivity: activity,
     })
     recordTokens(settings.provider, settings.model, r.inputTokens, 0, r.cachedTokens, r.outputTokens)
     text = r.text
@@ -338,7 +346,7 @@ export function friendlyError(err: unknown): string {
     if (err.status === 403) return 'Your API key does not have access to this model or feature.'
     if (err.status === 404) return 'This model is not available for your API key. Pick another model in Settings.'
     if (err.status === 429) return msg.includes('quota') || msg.includes('billing') ? 'Your account is out of credit or quota.' : 'Rate limit reached. Wait a minute and try again.'
-    if (err.status >= 500) return 'The AI service is busy right now. Please try again shortly.'
+    if (err.status >= 500) return 'The AI model is overloaded right now. Try again in a minute, or pick another model in Settings.'
     if (err.status === 0) return err.message
     return `The request was rejected: ${err.message}`
   }
