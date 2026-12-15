@@ -56,6 +56,7 @@ async function askOther<T>(
   instruction: string,
   schema: z.ZodType<T>,
   history: Turn[] = [],
+  onText?: (text: string) => void,
 ): Promise<T> {
   const p = settings.provider as 'openai' | 'gemini'
   const r = await callOther({
@@ -68,6 +69,7 @@ async function askOther<T>(
     history: [{ role: 'assistant', text: isTopicOnly(material) ? INTRO_TOPIC : INTRO_DOCS }, ...history],
     instruction,
     schema,
+    onText,
   })
   recordTokens(p, settings.model, r.inputTokens, 0, r.cachedTokens, r.outputTokens)
   try {
@@ -235,23 +237,8 @@ export async function makeLesson(
 ): Promise<Lesson> {
   const extra = focus.trim() ? `\nThe learner especially wants: ${focus.trim()}` : ''
   const instruction = `Teach this topic on the whiteboard, step by step: "${topic}".${extra}\nReturn the lesson.`
-  if (settings.provider !== 'anthropic') {
-    const lesson = await askOther(settings, material, instruction, LessonSchema)
-    onSteps(lesson.title, lesson.steps)
-    return lesson
-  }
-  const stream = client(settings.apiKey).beta.messages.stream({
-    model: settings.model,
-    max_tokens: 32000,
-    system: SYSTEM,
-    messages: baseMessages(settings, material, [], instruction),
-    output_config: { effort: 'medium', format: betaZodOutputFormat(LessonSchema) },
-    ...fallbackParams(settings.model),
-  })
-  let json = ''
   let shown = 0
-  stream.on('text', (delta) => {
-    json += delta
+  const onJson = (json: string) => {
     let partial: Partial<Lesson> | undefined
     try {
       partial = partialParse(json) as Partial<Lesson>
@@ -265,6 +252,22 @@ export async function makeLesson(
       shown = done.length
       onSteps(partial?.title ?? topic, done)
     }
+  }
+  if (settings.provider !== 'anthropic') {
+    return askOther(settings, material, instruction, LessonSchema, [], onJson)
+  }
+  const stream = client(settings.apiKey).beta.messages.stream({
+    model: settings.model,
+    max_tokens: 32000,
+    system: SYSTEM,
+    messages: baseMessages(settings, material, [], instruction),
+    output_config: { effort: 'medium', format: betaZodOutputFormat(LessonSchema) },
+    ...fallbackParams(settings.model),
+  })
+  let json = ''
+  stream.on('text', (delta) => {
+    json += delta
+    onJson(json)
   })
   const message = await stream.finalMessage()
   recordUsage(message.model, message.usage)

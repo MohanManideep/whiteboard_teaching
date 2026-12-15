@@ -130,36 +130,83 @@ export interface CallResult {
   outputTokens: number
 }
 
-async function post(url: string, headers: Record<string, string>, body: unknown): Promise<Record<string, unknown>> {
-  let res: Response
-  try {
-    res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
-  } catch {
-    throw new ProviderError(0, 'Could not reach the AI service. Check your internet connection.')
+const IDLE_MS = 90_000
+const NETWORK_MSG =
+  'The connection to the AI service dropped. Check your internet, keep this page open while it works, and try again.'
+
+/**
+ * POSTs and reads a server-sent-event stream. Data keeps flowing while the AI writes,
+ * so slow answers don't look like a dead connection on mobile networks.
+ * Retries once if the connection fails before anything arrives.
+ */
+async function streamSSE(
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+  onEvent: (data: Record<string, unknown>, event: string) => void,
+): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController()
+    let idle = setTimeout(() => controller.abort(), IDLE_MS)
+    const poke = () => {
+      clearTimeout(idle)
+      idle = setTimeout(() => controller.abort(), IDLE_MS)
+    }
+    let received = false
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      })
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } }
+        throw new ProviderError(res.status, json.error?.message ?? `Request failed (${res.status}).`)
+      }
+      const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+      let buffer = ''
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        received = true
+        poke()
+        buffer += value
+        const chunks = buffer.split(/\r?\n\r?\n/)
+        buffer = chunks.pop() ?? ''
+        for (const chunk of chunks) {
+          let event = 'message'
+          const data: string[] = []
+          for (const line of chunk.split(/\r?\n/)) {
+            if (line.startsWith('event:')) event = line.slice(6).trim()
+            else if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
+          }
+          const text = data.join('\n')
+          if (!text || text === '[DONE]') continue
+          try {
+            onEvent(JSON.parse(text), event)
+          } catch (e) {
+            if (!(e instanceof SyntaxError)) throw e
+          }
+        }
+      }
+      return
+    } catch (e) {
+      if (e instanceof ProviderError && e.status !== 0) throw e
+      if (!(e instanceof TypeError || (e instanceof DOMException && e.name === 'AbortError'))) throw e
+      if (attempt === 0 && !received) continue
+      throw new ProviderError(0, NETWORK_MSG)
+    } finally {
+      clearTimeout(idle)
+    }
   }
-  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>
-  if (!res.ok) {
-    const err = json.error as { message?: string } | undefined
-    throw new ProviderError(res.status, err?.message ?? `Request failed (${res.status}).`)
-  }
-  return json
 }
 
-/** One structured request to OpenAI's Responses API. */
-async function callOpenAI(
-  apiKey: string,
-  model: string,
-  system: string,
-  material: Material,
-  intro: string,
-  history: Turn[],
-  instruction: string,
-  schema: z.ZodType | null,
-  webSearch = false,
-): Promise<CallResult> {
-  const { pdfs, text } = documentsAsText(material, intro)
+/** One structured request to OpenAI's Responses API, streamed. */
+async function callOpenAI(c: OtherCall): Promise<CallResult> {
+  const { pdfs, text } = documentsAsText(c.material, c.intro)
   const input = [
-    { role: 'system', content: system },
+    { role: 'system', content: c.system },
     {
       role: 'user',
       content: [
@@ -167,78 +214,84 @@ async function callOpenAI(
         { type: 'input_text', text },
       ],
     },
-    ...history.map((t) => ({ role: t.role, content: t.text })),
-    { role: 'user', content: instruction },
+    ...c.history.map((t) => ({ role: t.role, content: t.text })),
+    { role: 'user', content: c.instruction },
   ]
-  const json = await post(
+  let out = ''
+  let refused = false
+  let final: Record<string, unknown> | null = null
+  await streamSSE(
     'https://api.openai.com/v1/responses',
-    { authorization: `Bearer ${apiKey}` },
+    { authorization: `Bearer ${c.apiKey}` },
     {
-      model,
+      model: c.model,
       input,
-      ...(schema ? { text: { format: { type: 'json_schema', name: 'result', strict: true, schema: jsonSchema(schema) } } } : {}),
-      ...(webSearch ? { tools: [{ type: 'web_search' }] } : {}),
+      stream: true,
+      ...(c.schema ? { text: { format: { type: 'json_schema', name: 'result', strict: true, schema: jsonSchema(c.schema) } } } : {}),
+      ...(c.web ? { tools: [{ type: 'web_search' }] } : {}),
+    },
+    (data) => {
+      const type = data.type as string
+      if (type === 'response.output_text.delta') {
+        out += data.delta as string
+        c.onText?.(out)
+      } else if (type === 'response.refusal.delta' || type === 'response.refusal.done') refused = true
+      else if (type === 'response.completed' || type === 'response.incomplete' || type === 'response.failed') final = data.response as Record<string, unknown>
+      else if (type === 'error') throw new ProviderError(400, (data.message as string) ?? 'The AI service returned an error.')
     },
   )
-  type Part = { type: string; text?: string; refusal?: string }
-  const output = (json.output as { type: string; content?: Part[] }[] | undefined) ?? []
-  const parts = output.filter((o) => o.type === 'message').flatMap((o) => o.content ?? [])
-  if (parts.some((p) => p.type === 'refusal')) throw new Error('The AI declined this request. Try a different topic or rephrase your question.')
-  if (json.status === 'incomplete') throw new Error('The answer was too long and got cut off. Try a narrower topic.')
-  const usage = (json.usage ?? {}) as { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } }
-  const cached = usage.input_tokens_details?.cached_tokens ?? 0
-  return {
-    text: parts.map((p) => p.text ?? '').join(''),
-    inputTokens: (usage.input_tokens ?? 0) - cached,
-    cachedTokens: cached,
-    outputTokens: usage.output_tokens ?? 0,
-  }
+  if (refused) throw new Error('The AI declined this request. Try a different topic or rephrase your question.')
+  const done = (final ?? {}) as { status?: string; error?: { message?: string }; usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } } }
+  if (done.status === 'incomplete') throw new Error('The answer was too long and got cut off. Try a narrower topic.')
+  if (done.status === 'failed') throw new ProviderError(500, done.error?.message ?? 'The AI service failed to answer.')
+  const cached = done.usage?.input_tokens_details?.cached_tokens ?? 0
+  return { text: out, inputTokens: (done.usage?.input_tokens ?? 0) - cached, cachedTokens: cached, outputTokens: done.usage?.output_tokens ?? 0 }
 }
 
-/** One structured request to the Gemini API. */
-async function callGemini(
-  apiKey: string,
-  model: string,
-  system: string,
-  material: Material,
-  intro: string,
-  history: Turn[],
-  instruction: string,
-  schema: z.ZodType | null,
-  urlContext = false,
-): Promise<CallResult> {
-  const { pdfs, text } = documentsAsText(material, intro)
+/** One structured request to the Gemini API, streamed. */
+async function callGemini(c: OtherCall): Promise<CallResult> {
+  const { pdfs, text } = documentsAsText(c.material, c.intro)
   const contents = [
     { role: 'user', parts: [...pdfs.map((p) => ({ inline_data: { mime_type: 'application/pdf', data: p.data } })), { text }] },
-    ...history.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.text }] })),
-    { role: 'user', parts: [{ text: instruction }] },
+    ...c.history.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.text }] })),
+    { role: 'user', parts: [{ text: c.instruction }] },
   ]
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
-  const base = {
-    system_instruction: { parts: [{ text: system }] },
-    contents,
-    ...(urlContext ? { tools: [{ url_context: {} }] } : {}),
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(c.model)}:streamGenerateContent?alt=sse`
+  const known = provider('gemini').models.some((m) => m.id === c.model)
+  const generationConfig = {
+    ...(c.schema ? { responseMimeType: 'application/json', responseJsonSchema: jsonSchema(c.schema) } : {}),
+    // Light thinking keeps answers quick; custom model IDs may not support this setting.
+    ...(known ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
   }
-  const js = schema ? jsonSchema(schema) : null
-  let json: Record<string, unknown>
-  try {
-    json = await post(url, { 'x-goog-api-key': apiKey }, js ? { ...base, generationConfig: { responseMimeType: 'application/json', responseJsonSchema: js } } : base)
-  } catch (e) {
-    // Newer API versions name the JSON settings differently; try that form once.
-    if (!(e instanceof ProviderError && e.status === 400 && /unknown name|cannot find field|invalid json payload/i.test(e.message)) || !js) throw e
-    json = await post(url, { 'x-goog-api-key': apiKey }, { ...base, generationConfig: { responseFormat: { text: { mimeType: 'application/json', schema: js } } } })
+  const body = {
+    system_instruction: { parts: [{ text: c.system }] },
+    contents,
+    ...(c.web ? { tools: [{ url_context: {} }] } : {}),
+    generationConfig,
   }
   type Candidate = { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }
-  const cand = ((json.candidates as Candidate[] | undefined) ?? [])[0]
-  const block = (json.promptFeedback as { blockReason?: string } | undefined)?.blockReason
-  if (block || cand?.finishReason === 'SAFETY' || cand?.finishReason === 'PROHIBITED_CONTENT') {
+  let out = ''
+  let finish = ''
+  let blocked = false
+  let usage: { promptTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number; thoughtsTokenCount?: number } = {}
+  await streamSSE(url, { 'x-goog-api-key': c.apiKey }, body, (data) => {
+    if ((data.promptFeedback as { blockReason?: string } | undefined)?.blockReason) blocked = true
+    const cand = ((data.candidates as Candidate[] | undefined) ?? [])[0]
+    const piece = (cand?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('')
+    if (piece) {
+      out += piece
+      c.onText?.(out)
+    }
+    if (cand?.finishReason) finish = cand.finishReason
+    if (data.usageMetadata) usage = data.usageMetadata as typeof usage
+  })
+  if (blocked || finish === 'SAFETY' || finish === 'PROHIBITED_CONTENT') {
     throw new Error('The AI declined this request. Try a different topic or rephrase your question.')
   }
-  if (cand?.finishReason === 'MAX_TOKENS') throw new Error('The answer was too long and got cut off. Try a narrower topic.')
-  const usage = (json.usageMetadata ?? {}) as { promptTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number; thoughtsTokenCount?: number }
+  if (finish === 'MAX_TOKENS') throw new Error('The answer was too long and got cut off. Try a narrower topic.')
   const cached = usage.cachedContentTokenCount ?? 0
   return {
-    text: (cand?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join(''),
+    text: out,
     inputTokens: (usage.promptTokenCount ?? 0) - cached,
     cachedTokens: cached,
     outputTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
@@ -257,12 +310,12 @@ export interface OtherCall {
   schema: z.ZodType | null
   /** Let the model open web pages (for reading links). */
   web?: boolean
+  /** Called with the full text so far, as it streams in. */
+  onText?: (text: string) => void
 }
 
 export function callOther(c: OtherCall): Promise<CallResult> {
-  return c.provider === 'openai'
-    ? callOpenAI(c.apiKey, c.model, c.system, c.material, c.intro, c.history, c.instruction, c.schema, c.web)
-    : callGemini(c.apiKey, c.model, c.system, c.material, c.intro, c.history, c.instruction, c.schema, c.web)
+  return c.provider === 'openai' ? callOpenAI(c) : callGemini(c)
 }
 
 /** Checks a key by looking up the model. */

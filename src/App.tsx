@@ -370,7 +370,7 @@ export default function App() {
           </div>
           <div className="card">
             <h2>2. Your AI key</h2>
-            <p className="hint">Use Anthropic, OpenAI or Google Gemini. Web links and live step-by-step streaming work best with Anthropic.</p>
+            <p className="hint">Use an Anthropic, OpenAI or Google Gemini key.</p>
             <Settings provider={providerId} apiKey={apiKey} remember={remember} model={model} level={level} onChange={updateSettings} />
           </div>
           <button className="primary big" disabled={draft.length === 0 || !keyLooksValid || tooManyPages || !!busy} onClick={start}>
@@ -466,7 +466,10 @@ export default function App() {
           <div className="loader">
             <div className="scribble" aria-hidden />
             <p>{busy}</p>
-            <small>{generating ? 'The first steps appear as soon as they are written.' : 'This can take up to a minute.'}</small>
+            <small>
+              {generating ? 'The first steps appear as soon as they are written.' : 'This can take up to a minute.'} Keep this page open
+              meanwhile.
+            </small>
           </div>
         </div>
       )}
