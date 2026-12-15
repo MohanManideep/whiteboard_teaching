@@ -4,16 +4,28 @@ export const MARKER_COLORS = ['black', 'blue', 'red', 'green'] as const
 
 export const BoardItemSchema = z.object({
   kind: z
-    .enum(['heading', 'text', 'bullets', 'formula', 'flow', 'compare', 'note'])
+    .enum(['heading', 'text', 'bullets', 'formula', 'flow', 'compare', 'note', 'plot', 'sketch'])
     .describe(
       'heading: short title. text: a sentence or two. bullets: list in items. ' +
         'formula: one LaTeX expression in text (no $). flow: a chain of steps in items, drawn as boxes joined by arrows. ' +
         'compare: a two-column table; each entry in items is "left | right", the first entry is the header row. ' +
-        'note: a highlighted tip or warning.',
+        'note: a highlighted tip or warning. ' +
+        'plot: a graph of functions of x; items are plain expressions such as "x^2", "2*sin(x)", "exp(-x)" ' +
+        '(operators + - * / ^, functions sin cos tan asin acos atan exp ln log sqrt abs, constants pi e); text is a short caption; set x_range. ' +
+        'sketch: a simple labelled line drawing (a diagram, shape, cycle, circuit, tree, number line, cell, force diagram...) as SVG in svg; text is a short caption. ' +
+        'Use plot and sketch whenever a picture explains better than words.',
     ),
   text: z.string().describe('Main text. Inline math may use $...$. Empty string for bullets/flow/compare if not needed.'),
   items: z.array(z.string()).describe('Used by bullets, flow and compare. Empty array otherwise.'),
   color: z.enum(MARKER_COLORS).describe('Marker colour. Use colour sparingly to highlight key ideas.'),
+  x_range: z.array(z.number()).describe('plot only: [min, max] of x, e.g. [-5, 5]. Empty array otherwise.'),
+  svg: z
+    .string()
+    .describe(
+      'sketch only: one <svg viewBox="0 0 400 240"> element using only line, path, circle, ellipse, rect, polygon, polyline, text and g, ' +
+        'with stroke="currentColor" or the colours black, blue, red, green, and fill="none" for outlines. Short text labels (font-size 14 to 18). ' +
+        'Draw in a hand-drawn whiteboard style, in the order it should be drawn. Empty string otherwise.',
+    ),
 })
 
 export const StepSchema = z.object({

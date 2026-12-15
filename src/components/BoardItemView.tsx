@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { BoardItem } from '../lib/schema'
 import { useProgress } from '../lib/useProgress'
+import { Plot, Sketch } from './Drawings'
 import { MathText, renderLatex, visibleLength } from './MathText'
 
 export type DrawState = 'hidden' | 'drawing' | 'done'
@@ -186,6 +187,10 @@ export function BoardItemView(props: Props) {
       return props.item.items.length ? <Compare {...props} /> : <PlainText {...props} />
     case 'note':
       return <Note {...props} />
+    case 'plot':
+      return props.item.items.length ? <Plot {...props} /> : <PlainText {...props} />
+    case 'sketch':
+      return <Sketch {...props} />
     default:
       return <PlainText {...props} />
   }
@@ -194,6 +199,8 @@ export function BoardItemView(props: Props) {
 /** Rough time in ms to draw a whole board at speed 1, used to keep the drawing in step with the voice. */
 export function boardDuration(items: BoardItem[]): number {
   return items.reduce((total, item) => {
+    if (item.kind === 'plot') return total + 1200 + item.items.length * 900
+    if (item.kind === 'sketch') return total + Math.min(8000, 600 + ((item.svg ?? '').match(/<(line|path|circle|ellipse|rect|polygon|polyline|text)\b/g)?.length ?? 0) * 220)
     const texts = item.items.length ? [item.text, ...item.items] : [item.text]
     return total + texts.reduce((t, s) => t + (s ? Math.min(4000, 250 + visibleLength(s) * 32) : 0), 0)
   }, 0)
