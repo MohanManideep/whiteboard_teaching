@@ -54,6 +54,8 @@ export interface Prefs {
   captions?: boolean
   /** Classroom board: 0.85 slow, 1 normal, 1.2 fast. */
   pace?: number
+  /** Gemini voice for the teacher; '' means the device voice. Unset: Gemini voice when a Gemini key is saved. */
+  aiVoice?: string
 }
 
 export function loadPrefs(): Prefs {

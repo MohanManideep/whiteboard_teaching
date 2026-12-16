@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { friendlyError, testKey } from '../lib/ai'
 import { provider, PROVIDERS, type ProviderId } from '../lib/providers'
 import { speechSupported, useVoices } from '../lib/speech'
+import { AI_VOICES } from '../lib/voice'
 
 export const LEVELS = ['complete beginner', 'high school student', 'university student', 'professional'] as const
 
@@ -13,6 +14,10 @@ export interface SettingsValue {
   customModel?: boolean
   level: string
   voiceName?: string
+  /** Gemini voice name, or '' / undefined for the device voice. */
+  aiVoice?: string
+  /** Gemini key used for the voice. */
+  voiceKey?: string
 }
 
 interface Props extends SettingsValue {
@@ -20,7 +25,7 @@ interface Props extends SettingsValue {
   showVoice?: boolean
 }
 
-export function Settings({ provider: providerId, apiKey, remember, model, level, voiceName, onChange, showVoice }: Props) {
+export function Settings({ provider: providerId, apiKey, remember, model, level, voiceName, aiVoice, voiceKey, onChange, showVoice }: Props) {
   const info = provider(providerId)
   const known = info.models.some((m) => m.id === model)
   const [custom, setCustom] = useState(!known)
@@ -137,17 +142,52 @@ export function Settings({ provider: providerId, apiKey, remember, model, level,
           </select>
         </label>
       </div>
-      {showVoice && speechSupported && voices.length > 0 && (
+      {showVoice && (
         <label className="field">
           <span>Teacher's voice</span>
-          <select value={voiceName ?? ''} onChange={(e) => onChange({ voiceName: e.target.value || undefined })}>
-            <option value="">Automatic (most natural voice for the lesson's language)</option>
-            {voices.map((v) => (
-              <option key={v.name} value={v.name}>
-                {v.name} ({v.lang})
+          <select
+            value={aiVoice ? `ai:${aiVoice}` : `dev:${voiceName ?? ''}`}
+            onChange={(e) => {
+              const v = e.target.value
+              if (v.startsWith('ai:')) onChange({ aiVoice: v.slice(3) })
+              else onChange({ aiVoice: '', voiceName: v.slice(4) || undefined })
+            }}
+          >
+            <optgroup label="Natural AI voice (Google Gemini)">
+              {AI_VOICES.map((v) => (
+                <option key={v.name} value={`ai:${v.name}`}>
+                  {v.name}, {v.label}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="This device's voice">
+              <option value="dev:">
+                {speechSupported ? "Automatic (most natural voice for the lesson's language)" : 'None (this browser cannot speak; the words appear under the board)'}
               </option>
-            ))}
+              {voices.map((v) => (
+                <option key={v.name} value={`dev:${v.name}`}>
+                  {v.name} ({v.lang})
+                </option>
+              ))}
+            </optgroup>
           </select>
+          {aiVoice && providerId !== 'gemini' && (
+            <input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="Gemini key for the voice"
+              placeholder="Your Google Gemini key (AIza...)"
+              value={voiceKey ?? ''}
+              onChange={(e) => onChange({ voiceKey: e.target.value.trim() })}
+            />
+          )}
+          {aiVoice && (
+            <small>
+              Spoken by Google Gemini with {providerId === 'gemini' ? 'your Gemini key' : 'this Gemini key'}, one clip per board. Free keys allow only
+              about 10 clips a day; after that the device voice takes over.
+            </small>
+          )}
         </label>
       )}
     </div>

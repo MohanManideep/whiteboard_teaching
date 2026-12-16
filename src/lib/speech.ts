@@ -65,6 +65,7 @@ export function speakDevice(text: string, rate: number, voice: SpeechSynthesisVo
   if (!speechSupported || !text.trim()) return { done: Promise.resolve('ended'), stop: () => {} }
   const synth = window.speechSynthesis
   let finish: (how: SpeechEnd) => void = () => {}
+  let over = false
   const done = new Promise<SpeechEnd>((resolve) => (finish = resolve))
   const utterance = new SpeechSynthesisUtterance(speakable(text))
   utterance.rate = rate
@@ -74,10 +75,12 @@ export function speakDevice(text: string, rate: number, voice: SpeechSynthesisVo
   const words = text.split(/\s+/).length
   const fallback = setTimeout(() => finish('ended'), (words / (2.3 * rate)) * 1000 * 1.8 + 2500)
   utterance.onend = () => {
+    over = true
     clearTimeout(fallback)
     finish('ended')
   }
   utterance.onerror = (e) => {
+    over = true
     clearTimeout(fallback)
     finish(QUIET_ERRORS.has(e.error) ? 'stopped' : 'failed')
   }
@@ -95,7 +98,9 @@ export function speakDevice(text: string, rate: number, voice: SpeechSynthesisVo
       clearTimeout(fallback)
       utterance.onend = null
       utterance.onerror = null
-      synth.cancel()
+      // Only silence the voice if this sentence is still being said; something else may be speaking now.
+      if (!over) synth.cancel()
+      over = true
       finish('stopped')
     },
   }

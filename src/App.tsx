@@ -31,6 +31,7 @@ import { LessonPlayer } from './components/LessonPlayer'
 import { QuizView } from './components/QuizView'
 import { LEVELS, Settings, type SettingsValue } from './components/Settings'
 import { Upload } from './components/Upload'
+import { DEFAULT_AI_VOICE } from './lib/voice'
 
 type Stage = 'home' | 'outline' | 'lesson' | 'quiz'
 
@@ -45,6 +46,11 @@ export default function App() {
   const [model, setModel] = useState<string>(() => loadModel(providerId))
   const [level, setLevel] = useState<string>(prefs.level ?? LEVELS[0])
   const [voiceName, setVoiceName] = useState<string | undefined>(prefs.voiceName)
+  const [aiVoicePref, setAiVoicePref] = useState<string | undefined>(prefs.aiVoice)
+  const [savedGeminiKey, setSavedGeminiKey] = useState(() => loadKey('gemini').key)
+  // The natural voice needs a Gemini key: the lesson key when Gemini teaches, otherwise a saved one.
+  const voiceKey = providerId === 'gemini' ? apiKey : savedGeminiKey
+  const aiVoice = aiVoicePref !== undefined ? aiVoicePref || undefined : voiceKey ? DEFAULT_AI_VOICE : undefined
   const [showSettings, setShowSettings] = useState(false)
 
   const [stage, setStage] = useState<Stage>('home')
@@ -106,6 +112,7 @@ export default function App() {
 
   const updateSettings = (next: Partial<SettingsValue>) => {
     if (next.provider && next.provider !== providerId) {
+      setSavedGeminiKey(loadKey('gemini').key)
       const k = loadKey(next.provider)
       setProviderId(next.provider)
       saveProvider(next.provider)
@@ -119,6 +126,15 @@ export default function App() {
     if (next.apiKey !== undefined) setApiKey(next.apiKey)
     if (next.remember !== undefined) setRemember(next.remember)
     if (next.apiKey !== undefined || next.remember !== undefined) saveKey(providerId, key, rem)
+    if (next.apiKey !== undefined && providerId === 'gemini') setSavedGeminiKey(next.apiKey)
+    if (next.voiceKey !== undefined) {
+      setSavedGeminiKey(next.voiceKey)
+      saveKey('gemini', next.voiceKey, rem)
+    }
+    if (next.aiVoice !== undefined) {
+      setAiVoicePref(next.aiVoice)
+      savePrefs({ aiVoice: next.aiVoice })
+    }
     if (next.model !== undefined) {
       setModel(next.model)
       saveModel(providerId, next.model, next.customModel)
@@ -458,6 +474,8 @@ export default function App() {
           generating={generating}
           asking={asking}
           voiceName={voiceName}
+          aiVoice={aiVoice}
+          voiceKey={voiceKey}
           spent={spent}
           onIndex={(i) => updateTopic(topic, (p) => ({ ...p, index: i }))}
           onAsk={ask}
@@ -503,6 +521,8 @@ export default function App() {
               model={model}
               level={level}
               voiceName={voiceName}
+              aiVoice={aiVoice}
+              voiceKey={voiceKey}
               showVoice
               onChange={updateSettings}
             />

@@ -13,7 +13,7 @@ Give it a topic, your slides, notes or web links, add your own AI key (Anthropic
 - Lessons stream in: the first board starts while the rest are still being written.
 - Long PDFs: pick the pages to use (e.g. one chapter); very long files get a cost warning.
 - Simple controls: play / pause (or tap the board), previous / next board, captions, speed, and keyboard (space, arrows, R to replay a board).
-- Picks the most natural voice your device has for the lesson's language (or choose one in Settings).
+- **A natural teacher's voice:** with a Google Gemini key, each board is spoken by a Gemini voice (Sulafat by default; others in Settings), and the writing follows the voice sentence by sentence. Clips are kept on the device, so replaying a board is free. Free Gemini keys allow only a few voice clips a day; after that, or without a Gemini key, the most natural voice your device has for the lesson's language is used.
 - Raise your hand at any moment to ask a question (typed or spoken). The teacher answers on a new board, then carries on where it left off.
 - Quick-check questions after a board, with graded feedback.
 - End-of-topic quiz with key takeaways; finished topics are ticked off.
@@ -65,6 +65,7 @@ One-time setup: repo **Settings → Pages → Source: GitHub Actions**.
 - `src/components/board/` – the whiteboard: handwriting, diagrams drawn stroke by stroke, graphs, marks and the marker pen.
 - `src/components/LessonPlayer.tsx` – plays a lesson: voice, captions, controls, questions.
 - `src/lib/speech.ts` – picking a natural voice and speaking each beat.
+- `src/lib/voice.ts` – the Gemini voice: one clip per board, where each sentence starts in it, and clips saved on the device.
 - `src/lib/expr.ts` – safe maths for graphs.
 - `src/lib/material.ts` – reading PDFs, slides, Word and text files, links and topics; PDF page ranges.
 

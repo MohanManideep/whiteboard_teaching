@@ -4,6 +4,7 @@ import type { TopicProgress } from '../lib/library'
 import { downloadNotes } from '../lib/notes'
 import type { Beat, Page } from '../lib/schema'
 import { pickVoice, speakDevice, speechSupported, unlockSpeech, useVoices, type Speech } from '../lib/speech'
+import { boardAudio, silenceUrl, VoiceError, type BoardAudio, type VoiceProblem } from '../lib/voice'
 import { loadPrefs, savePrefs } from '../lib/storage'
 import { Board } from './board/Board'
 import { BackIcon, CaptionsIcon, HandIcon, MicIcon, MoreIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, SoundIcon } from './icons'
@@ -16,6 +17,9 @@ interface Props {
   /** True while the teacher prepares an answer or feedback. */
   asking: boolean
   voiceName?: string
+  /** Gemini voice for natural speech, and the key to make it with; otherwise the device voice is used. */
+  aiVoice?: string
+  voiceKey?: string
   spent: number
   onIndex: (i: number) => void
   /** Resolve true once the answer board has been added after the current one. */
@@ -33,6 +37,8 @@ const PACES = [
 ]
 /** The voice starts a moment before the marker moves. */
 const LEAD_MS = 180
+/** How long a board waits for its AI voice clip before the device voice speaks it instead. */
+const CLIP_WAIT_MS = 40_000
 /** A short breath between beats. */
 const GAP_MS = 380
 /** How long a finished board stays up before it is wiped. */
@@ -114,7 +120,21 @@ function useDictation(lang: string, onText: (text: string) => void) {
 }
 
 /** The lesson as a live classroom board: the teacher talks, writes, draws and points, beat by beat. */
-export function LessonPlayer({ progress, generating, asking, voiceName, spent, onIndex, onAsk, onAnswerCheck, onQuiz, onExit, onSettings }: Props) {
+export function LessonPlayer({
+  progress,
+  generating,
+  asking,
+  voiceName,
+  aiVoice,
+  voiceKey,
+  spent,
+  onIndex,
+  onAsk,
+  onAnswerCheck,
+  onQuiz,
+  onExit,
+  onSettings,
+}: Props) {
   const { lesson, pages } = progress
   const index = clamp(progress.index, 0, pages.length - 1)
   const page = pages[index]
@@ -127,7 +147,13 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
   const [ttsFailed, setTtsFailed] = useState(false)
   const voices = useVoices()
   const voice = useMemo(() => pickVoice(voices, lang, voiceName), [voices, lang, voiceName])
-  const speaking = voiceOn && speechSupported && !ttsFailed
+  /** Set when the AI voice stops for this lesson (out of free clips, or the key does not work). */
+  const [aiOff, setAiOff] = useState<VoiceProblem | null>(null)
+  const [voiceWait, setVoiceWait] = useState(false)
+  const useAi = voiceOn && !!aiVoice && !!voiceKey && !aiOff
+  const deviceVoice = voiceOn && speechSupported && !ttsFailed
+  const speaking = useAi || deviceVoice
+  const canSpeak = speechSupported || (!!aiVoice && !!voiceKey)
   const showCaptions = captionsOn || !speaking
 
   const [started, setStarted] = useState(false)
@@ -155,6 +181,13 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
   const resumeAfterAsk = useRef(false)
   const sideSpeech = useRef<Speech | null>(null)
   const eraseTimer = useRef(0)
+  /** One audio element plays every AI voice clip (phones allow it once it has played in a tap). */
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const audioOwner = useRef<number | 'aside' | null>(null)
+  const runCount = useRef(0)
+  const clipsReady = useRef(new WeakMap<Page, BoardAudio>())
+  const clipFailed = useRef(new WeakSet<Page>())
+  const audioEl = () => (audioRef.current ??= new Audio())
   useLayoutEffect(() => {
     pagesRef.current = pages
   }, [pages])
@@ -173,12 +206,37 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
   }, [])
   const size = boardSize(box.w - FRAME * 2, box.h - FRAME * 2)
 
-  const speakAside = useCallback(
-    (text: string) => {
-      sideSpeech.current?.stop()
-      sideSpeech.current = speaking ? speakDevice(text, voiceRate(pace), voice, lang) : null
+  const clipFor = useCallback(
+    (p: Page) =>
+      boardAudio(voiceKey ?? '', aiVoice ?? '', p).then((clip) => {
+        clipsReady.current.set(p, clip)
+        return clip
+      }),
+    [voiceKey, aiVoice],
+  )
+
+  const stopAside = useCallback(() => {
+    sideSpeech.current?.stop()
+    sideSpeech.current = null
+    if (audioOwner.current === 'aside') audioRef.current?.pause()
+  }, [])
+
+  /** Asks a board's check question out loud: the end of the board's AI clip, or the device voice. */
+  const speakCheck = useCallback(
+    (p: Page) => {
+      stopAside()
+      const clip = useAi ? clipsReady.current.get(p) : undefined
+      if (clip && clip.starts.length > p.beats.length) {
+        const el = audioEl()
+        audioOwner.current = 'aside'
+        if (el.src !== clip.url) el.src = clip.url
+        el.currentTime = clip.starts[p.beats.length]
+        el.play().catch(() => {})
+        return
+      }
+      if (deviceVoice) sideSpeech.current = speakDevice(p.check, voiceRate(pace), voice, lang)
     },
-    [speaking, pace, voice, lang],
+    [useAi, deviceVoice, pace, voice, lang, stopAside],
   )
 
   // Play the beats of the current board: say the sentence while the marker does the board action.
@@ -208,8 +266,99 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
         }
         raf = requestAnimationFrame(frame)
       })
+    const run = ++runCount.current
+    // Waits until the clip reaches a time, or stops moving (so a stalled clip can't hold the lesson).
+    const until = (el: HTMLAudioElement, sec: number) =>
+      new Promise<void>((resolve) => {
+        let last = -1
+        let still = 0
+        const tick = () => {
+          if (cancelled) return
+          if (el.ended || el.currentTime >= sec - 0.03) return resolve()
+          still = el.currentTime === last ? still + 1 : 0
+          last = el.currentTime
+          if (still > 100) return resolve()
+          timers.push(window.setTimeout(tick, 40))
+        }
+        tick()
+      })
+
+    /** The whole board in one natural AI voice clip; each beat starts where its sentence starts. */
+    const playClip = async (clip: BoardAudio) => {
+      const el = audioEl()
+      audioOwner.current = run
+      if (el.src !== clip.url) el.src = clip.url
+      el.defaultPlaybackRate = pace
+      el.playbackRate = pace
+      el.preservesPitch = true
+      const startOf = (b: number) => clip.starts[Math.min(b, clip.starts.length - 1)] ?? 0
+      const endOf = (b: number) => (b + 1 < clip.starts.length ? clip.starts[b + 1] : clip.duration)
+      el.currentTime = startOf(from0.beat)
+      try {
+        await el.play()
+      } catch {
+        if (cancelled) return
+        clipFailed.current.add(pg)
+        setRunKey((k) => k + 1)
+        return
+      }
+      for (let b = from0.beat; b < pg.beats.length; b++) {
+        if (cancelled) return
+        await until(el, startOf(b))
+        if (cancelled) return
+        const beat = pg.beats[b]
+        const from = b === from0.beat ? from0.t : 0
+        setCaption(beat.say)
+        setPos({ page: index, beat: b, t: from })
+        let drawn = false
+        const drawing = (async () => {
+          if (from === 0) await sleep(LEAD_MS / 2)
+          await animate(b, from, beatMs(beat, ((endOf(b) - startOf(b)) * 1000) / pace, pace))
+          drawn = true
+        })()
+        await until(el, endOf(b))
+        if (cancelled) return
+        if (!drawn) {
+          // The sentence is said but the marker is still busy: the teacher waits for it before going on.
+          el.pause()
+          await drawing
+          if (cancelled) return
+          if (b + 1 < pg.beats.length) await el.play().catch(() => {})
+        }
+      }
+      if (cancelled) return
+      // The check question at the end of the clip is played when the question appears.
+      if (clip.starts.length > pg.beats.length) el.pause()
+      setPos({ page: index, beat: pg.beats.length, t: 0 })
+    }
+
     ;(async () => {
-      sideSpeech.current?.stop()
+      stopAside()
+      if (useAi && !clipFailed.current.has(pg)) {
+        let clip: BoardAudio | null = null
+        setVoiceWait(true)
+        try {
+          // A clip that takes too long is not waited for: this board uses the device voice.
+          clip = await Promise.race([clipFor(pg), sleep(CLIP_WAIT_MS).then(() => null)])
+        } catch (e) {
+          clip = null
+          // Out of free clips or a key that does not work: the device voice takes over for the lesson.
+          if (!cancelled && e instanceof VoiceError && (e.kind === 'quota' || e.kind === 'key')) {
+            setVoiceWait(false)
+            setAiOff(e.kind)
+            return
+          }
+        }
+        if (cancelled) return
+        setVoiceWait(false)
+        if (!clip) {
+          clipFailed.current.add(pg)
+          setRunKey((k) => k + 1)
+          return
+        }
+        if (!cancelled) await playClip(clip)
+        return
+      }
       for (let b = from0.beat; b < pg.beats.length; b++) {
         if (cancelled) return
         const beat = pg.beats[b]
@@ -218,7 +367,7 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
         setCaption(beat.say)
         setPos({ page: index, beat: b, t: from })
         let heard: Promise<unknown>
-        if (speaking) {
+        if (deviceVoice) {
           speech = speakDevice(beat.say, voiceRate(pace), voice, lang)
           heard = speech.done.then((how) => {
             if (how === 'failed' && !cancelled) setTtsFailed(true)
@@ -237,16 +386,40 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
     return () => {
       cancelled = true
       speech?.stop()
+      if (audioOwner.current === run) audioRef.current?.pause()
+      setVoiceWait(false)
       cancelAnimationFrame(raf)
       timers.forEach((t) => window.clearTimeout(t))
     }
-  }, [started, playing, erasing, index, runKey, speaking, pace, voice, lang, setPos])
+  }, [started, playing, erasing, index, runKey, useAi, deviceVoice, pace, voice, lang, setPos, clipFor, stopAside])
+
+  // Get the AI voice for this board and the next one ready ahead of time.
+  useEffect(() => {
+    if (!useAi) return
+    const ahead = lessonBoard(pages, index, 1)
+    const wanted = [pages[index], ahead >= 0 ? pages[ahead] : undefined].filter((p): p is TopicProgress['pages'][number] => !!p)
+    let alive = true
+    ;(async () => {
+      for (const p of wanted) {
+        if (!alive || clipFailed.current.has(p)) continue
+        try {
+          await clipFor(p)
+        } catch (e) {
+          if (alive && e instanceof VoiceError && (e.kind === 'quota' || e.kind === 'key')) setAiOff(e.kind)
+          return
+        }
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [useAi, pages, index, clipFor])
 
   const goTo = useCallback(
     (i: number, opts: { beat?: number; erase?: boolean } = {}) => {
       const all = pagesRef.current
       if (i < 0 || i >= all.length) return
-      sideSpeech.current?.stop()
+      stopAside()
       setPanel(null)
       window.clearTimeout(eraseTimer.current)
       const finish = () => {
@@ -262,7 +435,7 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
         eraseTimer.current = window.setTimeout(finish, ERASE_MS)
       } else finish()
     },
-    [onIndex, setPos],
+    [onIndex, setPos, stopAside],
   )
   useEffect(() => () => window.clearTimeout(eraseTimer.current), [])
 
@@ -273,7 +446,7 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
       setPlaying(false)
       setPanel('check')
       setCaption(page.check)
-      speakAside(page.check)
+      speakCheck(page)
       return
     }
     const back = returnTo.current
@@ -293,9 +466,15 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
     if (generating) return
     setPlaying(false)
     setPanel('end')
-  }, [started, playing, atEnd, erasing, page, index, pages, generating, pace, goTo, speakAside])
+  }, [started, playing, atEnd, erasing, page, index, pages, generating, pace, goTo, speakCheck])
 
-  useEffect(() => () => sideSpeech.current?.stop(), [])
+  useEffect(
+    () => () => {
+      sideSpeech.current?.stop()
+      audioRef.current?.pause()
+    },
+    [],
+  )
 
   // Keep the phone's screen on while the lesson plays.
   useEffect(() => {
@@ -317,6 +496,11 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
 
   const start = () => {
     unlockSpeech()
+    if (aiVoice && voiceKey) {
+      const el = audioEl()
+      el.src = silenceUrl()
+      el.play().catch(() => {})
+    }
     setStarted(true)
     setPlaying(true)
     setPanel(null)
@@ -330,7 +514,7 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
     if (panel === 'check' || panel === 'ask') return
     if (panel === 'end') return goTo(0)
     if (playing) {
-      sideSpeech.current?.stop()
+      stopAside()
       setPlaying(false)
     } else setPlaying(true)
   }
@@ -346,7 +530,7 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
     if (panel === 'check') checked.current.add(pageKey(page))
     if (following >= 0) goTo(following)
     else if (!generating) {
-      sideSpeech.current?.stop()
+      stopAside()
       setPos({ page: index, beat: page.beats.length, t: 0 })
       setStarted(true)
       setPlaying(false)
@@ -356,7 +540,7 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
 
   const openAsk = () => {
     resumeAfterAsk.current = playing
-    sideSpeech.current?.stop()
+    stopAside()
     setPlaying(false)
     setPanel('ask')
   }
@@ -395,7 +579,7 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
 
   const skipCheck = () => {
     checked.current.add(pageKey(page))
-    sideSpeech.current?.stop()
+    stopAside()
     setPanel(null)
     setPlaying(true)
   }
@@ -442,11 +626,12 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
   }, [printing])
 
   const toggleVoice = () => {
-    const on = !(voiceOn && !ttsFailed)
+    const on = !speaking
     setVoiceOn(on)
     setTtsFailed(false)
+    setAiOff(null)
     savePrefs({ voiceOn: on })
-    if (!on) sideSpeech.current?.stop()
+    if (!on) stopAside()
     else unlockSpeech()
   }
 
@@ -498,12 +683,18 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
                   <PlayIcon size={44} />
                 </span>
                 <strong>{cur.beat > 0 || index > 0 ? 'Continue the lesson' : 'Start the lesson'}</strong>
-                <small>{speechSupported ? 'Turn your sound on' : 'This browser cannot speak, so the words appear under the board.'}</small>
+                <small>{canSpeak ? 'Turn your sound on' : 'This browser cannot speak, so the words appear under the board.'}</small>
               </button>
             )}
-            {(asking || waiting || paused) && (
+            {(asking || waiting || paused || (voiceWait && playing)) && (
               <div className="wb-chip" role="status">
-                {asking ? 'The teacher is thinking about your question...' : waiting ? 'Preparing the next board...' : 'Paused. Tap the board to continue.'}
+                {asking
+                  ? 'The teacher is thinking about your question...'
+                  : waiting
+                    ? 'Preparing the next board...'
+                    : paused
+                      ? 'Paused. Tap the board to continue.'
+                      : "Getting the teacher's voice ready..."}
               </div>
             )}
             {panel === 'end' && (
@@ -528,8 +719,15 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
           <MathText text={caption} />
         </p>
       )}
-      {ttsFailed && voiceOn && (
+      {ttsFailed && voiceOn && !useAi && (
         <p className="wb-note-line">The voice could not play on this device, so the words are shown instead. Tap the speaker to try again.</p>
+      )}
+      {aiOff && voiceOn && !!aiVoice && (
+        <p className="wb-note-line">
+          {aiOff === 'quota'
+            ? 'The natural AI voice has reached its limit for today (free Gemini keys allow only a few clips a day), so the device voice is used.'
+            : 'The Gemini key for the natural voice did not work, so the device voice is used. You can check it in Settings.'}
+        </p>
       )}
 
       {panel === 'check' && (
@@ -616,7 +814,7 @@ export function LessonPlayer({ progress, generating, asking, voiceName, spent, o
           <NextIcon />
         </button>
         <span className="spacer" />
-        {speechSupported && (
+        {canSpeak && (
           <button className={`icon-btn ${speaking ? 'on' : ''}`} onClick={toggleVoice} aria-label={speaking ? 'Mute the teacher' : 'Turn the voice on'} aria-pressed={speaking}>
             <SoundIcon on={speaking} />
           </button>
