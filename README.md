@@ -1,6 +1,6 @@
 # Whiteboard Tutor
 
-Give it a topic, your slides, notes or web links, add your own AI key (Anthropic, OpenAI or Google Gemini), and an AI tutor teaches it to you step by step on an animated whiteboard.
+Give it a topic, your slides, notes or web links, add your own AI key (Anthropic, OpenAI or Google Gemini), and an AI teacher teaches it to you on a classroom whiteboard: talking you through it while writing, drawing and pointing.
 
 **Live app:** https://mohanmanideep.github.io/whiteboard_teaching/
 
@@ -8,12 +8,14 @@ Give it a topic, your slides, notes or web links, add your own AI key (Anthropic
 
 - **Learn from anything:** just type a topic, upload PDFs, PowerPoint slides (.pptx), Word (.docx) or text files, paste notes, or add web links. Mix several sources in one course.
 - The tutor plans the topics. Pick one to learn, or name your own.
-- Lessons stream in: the first steps appear while the rest are still being written.
-- Each step is "handwritten" on the whiteboard: headings, notes, formulas (LaTeX), flow diagrams, comparison tables, graphs of functions and labelled sketches (diagrams, cycles, shapes, circuits...).
+- **A live classroom board:** the teacher explains out loud while the marker writes notes and formulas, draws simple diagrams piece by piece, and then circles, underlines, ticks or points with arrows at what it is talking about. Voice and writing stay in sync.
+- Graphs of functions and small labelled sketches (cycles, circuits, shapes, networks...).
+- Lessons stream in: the first board starts while the rest are still being written.
 - Long PDFs: pick the pages to use (e.g. one chapter); very long files get a cost warning.
-- Next, back, replay, "show all", speed, autoplay and keyboard controls (arrows / space, R to replay).
-- Read-aloud with a choice of voice; the drawing keeps pace with the voice.
-- Ask a question at any step, or answer the quick-check questions and get graded feedback.
+- Simple controls: play / pause (or tap the board), previous / next board, captions, speed, and keyboard (space, arrows, R to replay a board).
+- Picks the most natural voice your device has for the lesson's language (or choose one in Settings).
+- Raise your hand at any moment to ask a question (typed or spoken). The teacher answers on a new board, then carries on where it left off.
+- Quick-check questions after a board, with graded feedback.
 - End-of-topic quiz with key takeaways; finished topics are ticked off.
 - Everything is saved in your browser: reload or come back later and continue where you left off.
 - Download lesson notes (Markdown) or print / save them as PDF.
@@ -58,11 +60,13 @@ One-time setup: repo **Settings → Pages → Source: GitHub Actions**.
 - `src/lib/ai.ts` – lesson requests (outline, streamed lessons, questions, grading, quizzes, reading links).
 - `src/lib/providers.ts` – OpenAI and Gemini support.
 - `src/lib/library.ts` – saved courses (IndexedDB).
-- `src/lib/expr.ts`, `src/components/Drawings.tsx` – graphs and sketches.
-- `src/lib/schema.ts` – the structured lesson format the tutor returns.
+- `src/lib/schema.ts` – the lesson format: boards made of beats, each one spoken sentence plus one board action (write, formula, sketch, plot, point, talk).
+- `src/lib/board.ts` – lays out a board, timing of each beat, hand-drawn marks.
+- `src/components/board/` – the whiteboard: handwriting, diagrams drawn stroke by stroke, graphs, marks and the marker pen.
+- `src/components/LessonPlayer.tsx` – plays a lesson: voice, captions, controls, questions.
+- `src/lib/speech.ts` – picking a natural voice and speaking each beat.
+- `src/lib/expr.ts` – safe maths for graphs.
 - `src/lib/material.ts` – reading PDFs, slides, Word and text files, links and topics; PDF page ranges.
-- `src/components/Whiteboard.tsx`, `BoardItemView.tsx` – the animated whiteboard.
-- `src/components/LessonView.tsx` – lesson screen, controls and questions.
 
 ## Roadmap
 

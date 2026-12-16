@@ -5,18 +5,16 @@ import type { z } from 'zod/v4'
 import { isTopicOnly, materialBlocks, type Material, type Source } from './material'
 import { callOther, provider, ProviderError, testOtherKey, type Activity, type ProviderId, type Turn } from './providers'
 import {
-  AnswerSchema,
   GradeSchema,
   LessonSchema,
   OutlineSchema,
+  PageSchema,
   QuizSchema,
-  StepSchema,
-  type Answer,
   type Grade,
   type Lesson,
   type Outline,
+  type Page,
   type Quiz,
-  type Step,
 } from './schema'
 
 import type * as Beta from "@anthropic-ai/sdk/resources/beta/messages/messages"
@@ -63,6 +61,7 @@ async function askOther<T>(
   schema: z.ZodType<T>,
   history: Turn[] = [],
   onText?: (text: string) => void,
+  effort: 'low' | 'medium' = 'low',
 ): Promise<T> {
   const p = settings.provider as 'openai' | 'gemini'
   const r = await callOther({
@@ -77,6 +76,7 @@ async function askOther<T>(
     schema,
     onText,
     onActivity: activity,
+    effort,
   })
   recordTokens(p, settings.model, r.inputTokens, 0, r.cachedTokens, r.outputTokens)
   try {
@@ -86,11 +86,28 @@ async function askOther<T>(
   }
 }
 
-const SYSTEM = `You are a patient, expert tutor teaching on a whiteboard.
+const SYSTEM = `You are a warm, expert teacher giving a live lesson at a classroom whiteboard. The learner sees only the board and hears your voice, as if sitting in your class.
 Teach from the study material the learner provides. If something is not in the material, say so briefly and explain from general knowledge only when it helps understanding. When the learner gives only a topic, teach it from your own knowledge and be accurate.
-Teach step by step: start simple, build up, use concrete examples, and connect each step to the previous one.
-Whiteboard items are like real board notes: short phrases, key formulas, small diagrams. Put the full explanation in the narration.
-Write math in LaTeX. Never invent page numbers or quotes.`
+Never invent page numbers or quotes.`
+
+/** How a lesson at the board works. Shared by lessons, answers and feedback. */
+const BOARD_RULES = `How the board works: a lesson is a few boards. Each board is a list of beats. In every beat you say one or two short spoken sentences while doing ONE thing on the board:
+- title: write the board's title (always the first beat of a board)
+- write: write a short note: a keyword, a short phrase or a list item (at most about 40 characters)
+- formula: write one formula
+- sketch: draw a simple diagram, or add parts to one already on the board
+- plot: draw a graph of a function
+- point: point at something already on the board: circle it, underline it, draw an arrow to it, highlight it or tick it
+- talk: just talk, the board does not change
+
+Teach like a great teacher, not a narrator:
+- Your voice does the explaining. The board only holds keywords, formulas and small drawings. Never read the board text out word for word: say what it means, why it matters, and give an everyday example or analogy.
+- Build up step by step. Draw a diagram piece by piece over several beats, explaining each piece as it appears.
+- After writing or drawing something important, point at it while you explain it ("this arrow here...", "notice this term..."). Point at least twice on every board, including at parts of your diagrams.
+- Use a tiny worked example with real numbers when it helps.
+- Speak naturally and warmly, in short sentences, like talking to one student. Sometimes ask a question and then answer it. Say math in words (say "x squared"), never LaTeX.
+- Keep every board uncluttered: the title, at most 6 short notes or formulas, and at most one diagram or graph. Start a new board when the idea changes.
+- Diagrams are tiny and simple, like a teacher's quick sketch: a few circles, boxes, arrows, lines and short labels, inside a 400 by 300 box, leaving the edges free.`
 
 function client(apiKey: string): Anthropic {
   // The key stays in this browser and is sent only to Anthropic's API.
@@ -233,18 +250,20 @@ export function makeOutline(settings: TutorSettings, material: Material): Promis
 }
 
 /**
- * Streams a lesson: `onSteps` is called with each newly finished step list,
- * so the first steps can be shown while the rest are still being written.
+ * Streams a lesson: `onPages` is called with each newly finished board,
+ * so the lesson can start while later boards are still being written.
  */
 export async function makeLesson(
   settings: TutorSettings,
   material: Material,
   topic: string,
   focus: string,
-  onSteps: (title: string, steps: Step[]) => void,
+  onPages: (title: string, language: string, pages: Page[]) => void,
 ): Promise<Lesson> {
   const extra = focus.trim() ? `\nThe learner especially wants: ${focus.trim()}` : ''
-  const instruction = `Teach this topic on the whiteboard, step by step: "${topic}".${extra}\nReturn the lesson.`
+  const instruction =
+    `Teach this topic at the whiteboard: "${topic}".${extra}\n\n${BOARD_RULES}\n\n` +
+    'Plan 3 to 6 boards: start with a hook (a question or an everyday situation), then the core idea, how it works, an example, and a short recap board. Return the lesson.'
   let shown = 0
   const onJson = (json: string) => {
     let partial: Partial<Lesson> | undefined
@@ -253,16 +272,16 @@ export async function makeLesson(
     } catch {
       return
     }
-    const steps = partial?.steps ?? []
-    // Every step except the last is complete once a later one has started.
-    const done = steps.slice(0, -1).filter((s) => StepSchema.safeParse(s).success)
+    const pages = partial?.pages ?? []
+    // Every board except the last is complete once a later one has started.
+    const done = pages.slice(0, -1).filter((p) => PageSchema.safeParse(p).success)
     if (done.length > shown) {
       shown = done.length
-      onSteps(partial?.title ?? topic, done)
+      onPages(partial?.title ?? topic, partial?.language ?? 'en', done)
     }
   }
   if (settings.provider !== 'anthropic') {
-    return askOther(settings, material, instruction, LessonSchema, [], onJson)
+    return askOther(settings, material, instruction, LessonSchema, [], onJson, 'medium')
   }
   const stream = client(settings.apiKey).beta.messages.stream({
     model: settings.model,
@@ -284,10 +303,22 @@ export async function makeLesson(
   return message.parsed_output as Lesson
 }
 
-function lessonContext(lesson: Lesson, current: Step): string {
+/** What the board says and shows, as plain text for follow-up requests. */
+export function pageText(page: Page): string {
+  return page.beats
+    .map((b) => {
+      const a = b.action
+      const shown = a.type === 'formula' ? `[formula ${a.text}]` : a.type === 'title' || a.type === 'write' ? `[writes "${a.text}"]` : a.type === 'sketch' ? `[draws ${a.text || 'a diagram'}]` : a.type === 'plot' ? `[plots ${a.exprs.join(', ')}]` : ''
+      return `${shown} ${b.say}`.trim()
+    })
+    .join(' ')
+}
+
+function lessonContext(lesson: Lesson, current: Page): string {
   return (
-    `We are in the lesson "${lesson.title}". Steps: ${lesson.steps.map((s, i) => `${i + 1}. ${s.title}`).join('; ')}.\n` +
-    `The board currently shows the step "${current.title}". The narration was: ${current.narration}`
+    `We are in the lesson "${lesson.title}" (boards: ${lesson.pages.map((p, i) => `${i + 1}. ${p.title}`).join('; ')}). ` +
+    `Teach in the same language as the lesson (${lesson.language || 'en'}).\n` +
+    `The board in front of the learner is "${current.title}": ${pageText(current)}`
   )
 }
 
@@ -295,10 +326,10 @@ export function answerQuestion(
   settings: TutorSettings,
   material: Material,
   lesson: Lesson,
-  current: Step,
+  current: Page,
   question: string,
   previous: { question: string; reply: string }[],
-): Promise<Answer> {
+): Promise<Page> {
   const history: Turn[] = previous.flatMap((p) => [
     { role: 'user' as const, text: p.question },
     { role: 'assistant' as const, text: p.reply },
@@ -306,8 +337,9 @@ export function answerQuestion(
   return ask(
     settings,
     material,
-    `${lessonContext(lesson, current)}\n\nThe learner asks: ${question}\nAnswer it and, if it helps, draw on the board.`,
-    AnswerSchema,
+    `${lessonContext(lesson, current)}\n\nThe learner raises a hand and asks: "${question}"\n\n${BOARD_RULES}\n\n` +
+      'Answer on one new board of 3 to 7 beats: title first, explain with your voice, draw or point when it helps, and end by linking back to the lesson. Return the board.',
+    PageSchema,
     history,
   )
 }
@@ -316,14 +348,14 @@ export function gradeAnswer(
   settings: TutorSettings,
   material: Material,
   lesson: Lesson,
-  current: Step,
+  current: Page,
   answer: string,
 ): Promise<Grade> {
   return ask(
     settings,
     material,
-    `${lessonContext(lesson, current)}\n\nYou asked the check question: "${current.check}"\nThe learner answered: "${answer}"\n` +
-      'Grade the answer kindly but honestly, explain the correct idea, and draw it on the board if that helps.',
+    `${lessonContext(lesson, current)}\n\nYou asked the class: "${current.check}"\nThe learner answered: "${answer}"\n\n${BOARD_RULES}\n\n` +
+      'Grade the answer kindly but honestly. Then give feedback on one short board of 2 to 5 beats: say whether it is right, explain the correct idea, and write or draw it if that helps.',
     GradeSchema,
   )
 }
@@ -332,13 +364,12 @@ export function makeQuiz(settings: TutorSettings, material: Material, lesson: Le
   return ask(
     settings,
     material,
-    `The learner just finished the lesson "${lesson.title}" with these steps: ` +
-      `${lesson.steps.map((s) => `${s.title}: ${s.narration}`).join(' | ')}\n` +
-      'Write a short end-of-lesson quiz and the key takeaways. Vary which option is correct.',
+    `The learner just finished the lesson "${lesson.title}". The boards were:\n` +
+      lesson.pages.map((p) => `- ${p.title}: ${pageText(p)}`).join('\n') +
+      `\nWrite a short end-of-lesson quiz and the key takeaways, in the lesson's language (${lesson.language || 'en'}). Vary which option is correct.`,
     QuizSchema,
   )
 }
-
 export function friendlyError(err: unknown): string {
   if (err instanceof ProviderError) {
     const msg = err.message.toLowerCase()

@@ -1,40 +1,80 @@
 import { z } from 'zod/v4'
 
 export const MARKER_COLORS = ['black', 'blue', 'red', 'green'] as const
+export const MARKS = ['circle', 'underline', 'arrow', 'highlight', 'tick'] as const
+export const ACTIONS = ['title', 'write', 'formula', 'sketch', 'plot', 'point', 'talk'] as const
 
-export const BoardItemSchema = z.object({
-  kind: z
-    .enum(['heading', 'text', 'bullets', 'formula', 'flow', 'compare', 'note', 'plot', 'sketch'])
+export type MarkerColor = (typeof MARKER_COLORS)[number]
+export type MarkKind = (typeof MARKS)[number]
+
+/** One thing the teacher does on the board while saying one beat's words. */
+export const ActionSchema = z.object({
+  type: z
+    .enum(ACTIONS)
     .describe(
-      'heading: short title. text: a sentence or two. bullets: list in items. ' +
-        'formula: one LaTeX expression in text (no $). flow: a chain of steps in items, drawn as boxes joined by arrows. ' +
-        'compare: a two-column table; each entry in items is "left | right", the first entry is the header row. ' +
-        'note: a highlighted tip or warning. ' +
-        'plot: a graph of functions of x; items are plain expressions such as "x^2", "2*sin(x)", "exp(-x)" ' +
-        '(operators + - * / ^, functions sin cos tan asin acos atan exp ln log sqrt abs, constants pi e); text is a short caption; set x_range. ' +
-        'sketch: a simple labelled line drawing (a diagram, shape, cycle, circuit, tree, number line, cell, force diagram...) as SVG in svg; text is a short caption. ' +
-        'Use plot and sketch whenever a picture explains better than words.',
+      'title: write the board title. write: write a short note. formula: write one formula. ' +
+        'sketch: draw a simple diagram, or add parts to a diagram already on this board. plot: draw a graph of functions. ' +
+        'point: point at something already on this board. talk: only speak, the board does not change.',
     ),
-  text: z.string().describe('Main text. Inline math may use $...$. Empty string for bullets/flow/compare if not needed.'),
-  items: z.array(z.string()).describe('Used by bullets, flow and compare. Empty array otherwise.'),
-  color: z.enum(MARKER_COLORS).describe('Marker colour. Use colour sparingly to highlight key ideas.'),
-  x_range: z.array(z.number()).describe('plot only: [min, max] of x, e.g. [-5, 5]. Empty array otherwise.'),
+  id: z
+    .string()
+    .describe(
+      'A short name for what you put on the board, so you can point at it later, e.g. "t1", "eq1", "d1". ' +
+        'For sketch, reuse the id of a diagram already on this board to add more parts to it. Empty for point and talk.',
+    ),
+  text: z
+    .string()
+    .describe(
+      'title / write: the words written on the board, short like real board notes (at most about 40 characters; inline math as $...$; start with "- " for a list item). ' +
+        'formula: one LaTeX expression without $. sketch / plot: a short label or empty. point / talk: empty.',
+    ),
   svg: z
     .string()
     .describe(
-      'sketch only: one <svg viewBox="0 0 400 240"> element using only line, path, circle, ellipse, rect, polygon, polyline, text and g, ' +
-        'with stroke="currentColor" or the colours black, blue, red, green, and fill="none" for outlines. Short text labels (font-size 14 to 18). ' +
-        'Draw in a hand-drawn whiteboard style, in the order it should be drawn. Empty string otherwise.',
+      'sketch only: an <svg viewBox="0 0 400 300"> holding only the NEW parts drawn in this beat, in drawing order, using the same coordinates as earlier parts of the same diagram. ' +
+        'Very simple line drawing: line, path, circle, ellipse, rect, polygon, polyline, text. stroke="black", "blue", "red" or "green", fill="none" for outlines, stroke-width 2 to 3, ' +
+        'text labels font-size 16 to 22. For an arrow add marker-end="url(#arrow)" to a line or path. ' +
+        'Give an id to each part you will point at, e.g. <circle id="input1" ...>. At most about 8 shapes per beat. Empty otherwise.',
     ),
+  exprs: z
+    .array(z.string())
+    .describe(
+      'plot only: 1 to 3 expressions in x such as "x^2", "2*sin(x)", "exp(-x)" (operators + - * / ^; sin cos tan asin acos atan exp ln log sqrt abs; pi, e). Empty otherwise.',
+    ),
+  x_range: z.array(z.number()).describe('plot only: [min, max] of x, e.g. [-5, 5]. Empty otherwise.'),
+  target: z
+    .string()
+    .describe(
+      'point only: the id of something already on this board, or "diagramId.partId" for a part of a diagram that has that id in its SVG. Empty otherwise.',
+    ),
+  mark: z
+    .enum(MARKS)
+    .describe('point only: how to point: circle it, underline it, an arrow to it, highlight it, or tick it. Use circle for anything else.'),
+  color: z.enum(MARKER_COLORS).describe('Marker colour. Mostly black or blue; red or green to stand out.'),
 })
 
-export const StepSchema = z.object({
-  title: z.string().describe('Short step title, at most 8 words.'),
-  narration: z
+export const BeatSchema = z.object({
+  say: z
     .string()
-    .describe('What the tutor says out loud while drawing this step: 2 to 5 friendly, clear sentences.'),
-  board: z.array(BoardItemSchema).describe('2 to 6 whiteboard items, in drawing order. Keep text short, like real board notes.'),
-  check: z.string().describe('Optional quick question to check understanding. Empty string if none.'),
+    .describe(
+      'What you say out loud while doing this action: one or two short, natural spoken sentences (at most about 30 words). ' +
+        'Explain, do not read the board. Say math in words, never LaTeX.',
+    ),
+  action: ActionSchema,
+})
+
+export const PageSchema = z.object({
+  title: z.string().describe('Short name of this board, 2 to 6 words.'),
+  beats: z.array(BeatSchema).describe('The beats of this board in order, usually 5 to 10. The first beat writes the title.'),
+  check: z
+    .string()
+    .describe('Optional quick question for the learner after this board, to check understanding. Empty string if none.'),
+})
+
+export const LessonSchema = z.object({
+  title: z.string(),
+  language: z.string().describe('BCP 47 code of the language you teach in, e.g. "en", "de", "hi".'),
+  pages: z.array(PageSchema).describe('3 to 6 boards that build on each other.'),
 })
 
 export const OutlineSchema = z.object({
@@ -50,28 +90,9 @@ export const OutlineSchema = z.object({
     .describe('3 to 10 topics, in a sensible learning order.'),
 })
 
-export const LessonSchema = z.object({
-  title: z.string(),
-  steps: z.array(StepSchema).describe('5 to 10 steps that build on each other, from basics to the full idea.'),
-})
-
-export const AnswerSchema = z.object({
-  reply: z.string().describe('The spoken answer: clear, encouraging, 2 to 6 sentences.'),
-  board: z
-    .array(BoardItemSchema)
-    .describe('0 to 5 whiteboard items that illustrate the answer. Empty if a drawing would not help.'),
-})
-
-export type BoardItem = z.infer<typeof BoardItemSchema>
-export type Step = z.infer<typeof StepSchema>
-export type Outline = z.infer<typeof OutlineSchema>
-export type Lesson = z.infer<typeof LessonSchema>
-export type Answer = z.infer<typeof AnswerSchema>
-
 export const GradeSchema = z.object({
   verdict: z.enum(['correct', 'partly', 'incorrect']),
-  feedback: z.string().describe('Spoken feedback on the answer: what was right, what was missing, and the correct idea. 2 to 5 sentences.'),
-  board: z.array(BoardItemSchema).describe('0 to 4 whiteboard items that show the correct answer. Empty if not needed.'),
+  page: PageSchema.describe('One short board (2 to 5 beats) giving feedback: what was right, what was missing, and the correct idea.'),
 })
 
 export const QuizSchema = z.object({
@@ -88,5 +109,10 @@ export const QuizSchema = z.object({
   summary: z.array(z.string()).describe('3 to 6 short key takeaways from the lesson.'),
 })
 
+export type Action = z.infer<typeof ActionSchema>
+export type Beat = z.infer<typeof BeatSchema>
+export type Page = z.infer<typeof PageSchema>
+export type Lesson = z.infer<typeof LessonSchema>
+export type Outline = z.infer<typeof OutlineSchema>
 export type Grade = z.infer<typeof GradeSchema>
 export type Quiz = z.infer<typeof QuizSchema>

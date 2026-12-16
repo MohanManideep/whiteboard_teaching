@@ -139,9 +139,9 @@ export function Settings({ provider: providerId, apiKey, remember, model, level,
       </div>
       {showVoice && speechSupported && voices.length > 0 && (
         <label className="field">
-          <span>Read-aloud voice</span>
+          <span>Teacher's voice</span>
           <select value={voiceName ?? ''} onChange={(e) => onChange({ voiceName: e.target.value || undefined })}>
-            <option value="">Browser default</option>
+            <option value="">Automatic (most natural voice for the lesson's language)</option>
             {voices.map((v) => (
               <option key={v.name} value={v.name}>
                 {v.name} ({v.lang})

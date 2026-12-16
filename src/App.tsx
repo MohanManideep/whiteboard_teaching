@@ -19,14 +19,15 @@ import {
   rememberLastCourse,
   saveCourse,
   type Course,
-  type LessonStep,
+  type LessonPage,
   type TopicProgress,
 } from './lib/library'
 import { applyPageRanges, hasLinks, MAX_PAGES, materialBytes, materialTitle, parseRange, type Source } from './lib/material'
 import { provider as providerInfo, type ProviderId } from './lib/providers'
+import type { Lesson, Page } from './lib/schema'
 import { loadKey, loadModel, loadPrefs, loadProvider, saveKey, saveModel, savePrefs, saveProvider } from './lib/storage'
 import { Library } from './components/Library'
-import { LessonView } from './components/LessonView'
+import { LessonPlayer } from './components/LessonPlayer'
 import { QuizView } from './components/QuizView'
 import { LEVELS, Settings, type SettingsValue } from './components/Settings'
 import { Upload } from './components/Upload'
@@ -187,16 +188,18 @@ export default function App() {
     setBusy(`Preparing the lesson on "${name}"...`)
     setGenerating(true)
     let started = false
+    const place = (lesson: Lesson) =>
+      setCourse((c) => {
+        if (!c) return c
+        const prev = c.topics[name]
+        const next: TopicProgress = prev
+          ? { ...prev, lesson, pages: mergePages(lesson.pages, prev.pages) }
+          : { lesson, pages: lesson.pages, index: 0, qa: [] }
+        return { ...c, topics: { ...c.topics, [name]: next } }
+      })
     try {
-      const lesson = await makeLesson(settings, course.material, name, focus, (title, steps) => {
-        setCourse((c) => {
-          if (!c) return c
-          const prev = c.topics[name]
-          const next: TopicProgress = prev
-            ? { ...prev, lesson: { title, steps }, steps: mergeSteps(steps, prev.steps) }
-            : { lesson: { title, steps }, steps, index: 0, qa: [] }
-          return { ...c, topics: { ...c.topics, [name]: next } }
-        })
+      const lesson = await makeLesson(settings, course.material, name, focus, (title, language, pages) => {
+        place({ title, language, pages })
         if (!started) {
           started = true
           setTopic(name)
@@ -204,20 +207,13 @@ export default function App() {
           setBusy(null)
         }
       })
-      // Final, validated lesson. Keep any question steps the learner added meanwhile.
-      setCourse((c) => {
-        if (!c) return c
-        const prev = c.topics[name]
-        const next: TopicProgress = prev
-          ? { ...prev, lesson, steps: mergeSteps(lesson.steps, prev.steps) }
-          : { lesson, steps: lesson.steps, index: 0, qa: [] }
-        return { ...c, topics: { ...c.topics, [name]: next } }
-      })
+      // Final, validated lesson. Keep any boards the learner added meanwhile.
+      place(lesson)
       setTopic(name)
       setStage('lesson')
     } catch (e) {
       fail(e, () => teach(name, true))
-      if (started) return // keep the steps that did arrive; "Try again" rewrites the lesson
+      if (started) return // keep the boards that did arrive; "Try again" rewrites the lesson
       // Drop a lesson that never started, so it can be generated again.
       setCourse((c) => {
         if (!c?.topics[name]) return c
@@ -232,47 +228,45 @@ export default function App() {
     }
   }
 
-  const insertStep = (step: LessonStep) => {
+  /** Puts a board right after the current one and moves to it. */
+  const insertPage = (page: LessonPage) => {
     if (!topic) return
     updateTopic(topic, (p) => {
       const at = p.index + 1
-      return { ...p, steps: [...p.steps.slice(0, at), step, ...p.steps.slice(at)], index: at }
+      return { ...p, pages: [...p.pages.slice(0, at), page, ...p.pages.slice(at)], index: at }
     })
   }
 
-  const ask = async (question: string) => {
-    if (!course || !progress || !topic) return
+  const ask = async (question: string): Promise<boolean> => {
+    if (!course || !progress || !topic) return false
     setError(null)
     setAsking(true)
     try {
-      const answer = await answerQuestion(settings, course.material, progress.lesson, progress.steps[progress.index], question, progress.qa)
-      updateTopic(topic, (p) => ({ ...p, qa: [...p.qa, { question, reply: answer.reply }] }))
-      insertStep({ title: question, question, narration: answer.reply, board: answer.board, check: '' })
+      const page = await answerQuestion(settings, course.material, progress.lesson, progress.pages[progress.index], question, progress.qa)
+      const reply = page.beats.map((b) => b.say).join(' ')
+      updateTopic(topic, (p) => ({ ...p, qa: [...p.qa, { question, reply }] }))
+      insertPage({ ...page, question, check: '' })
+      return true
     } catch (e) {
       fail(e, () => ask(question))
+      return false
     } finally {
       setAsking(false)
     }
   }
 
-  const answerCheck = async (answer: string) => {
-    if (!course || !progress) return
-    const step = progress.steps[progress.index]
+  const answerCheck = async (answer: string): Promise<boolean> => {
+    if (!course || !progress) return false
+    const current = progress.pages[progress.index]
     setError(null)
     setAsking(true)
     try {
-      const grade = await gradeAnswer(settings, course.material, progress.lesson, step, answer)
-      const label = grade.verdict === 'correct' ? 'Correct!' : grade.verdict === 'partly' ? 'Partly right' : 'Not quite'
-      insertStep({
-        title: `${label} – ${step.check}`,
-        question: `Your answer: ${answer}`,
-        verdict: grade.verdict,
-        narration: grade.feedback,
-        board: grade.board,
-        check: '',
-      })
+      const grade = await gradeAnswer(settings, course.material, progress.lesson, current, answer)
+      insertPage({ ...grade.page, question: `Your answer: ${answer}`, verdict: grade.verdict, check: '' })
+      return true
     } catch (e) {
       fail(e, () => answerCheck(answer))
+      return false
     } finally {
       setAsking(false)
     }
@@ -308,7 +302,8 @@ export default function App() {
   })
 
   return (
-    <div className="app">
+    <div className={`app ${stage === 'lesson' ? 'in-lesson' : ''}`}>
+      {stage !== 'lesson' && (
       <header className="topbar">
         <button className="brand" onClick={() => openCourse(null)} aria-label="Whiteboard Tutor home">
           <span className="logo" aria-hidden>
@@ -329,6 +324,7 @@ export default function App() {
           )}
         </div>
       </header>
+      )}
 
       {error && (
         <div className="error" role="alert">
@@ -455,17 +451,20 @@ export default function App() {
         </section>
       )}
 
-      {stage === 'lesson' && course && progress && progress.steps.length > 0 && topic && (
-        <LessonView
+      {stage === 'lesson' && course && progress && progress.pages.length > 0 && topic && (
+        <LessonPlayer
+          key={topic}
           progress={progress}
           generating={generating}
+          asking={asking}
           voiceName={voiceName}
+          spent={spent}
           onIndex={(i) => updateTopic(topic, (p) => ({ ...p, index: i }))}
           onAsk={ask}
           onAnswerCheck={answerCheck}
-          asking={asking}
           onQuiz={openQuiz}
           onExit={() => setStage('outline')}
+          onSettings={() => setShowSettings(true)}
         />
       )}
 
@@ -486,7 +485,7 @@ export default function App() {
             <p>{busy}</p>
             {activity && <p className="activity">{activity}</p>}
             <small>
-              {generating ? 'The first steps appear as soon as they are written.' : 'This can take up to a minute.'} Keep this page open
+              {generating ? 'The lesson starts as soon as the first board is ready.' : 'This can take up to a minute.'} Keep this page open
               meanwhile.
             </small>
           </div>
@@ -519,13 +518,17 @@ export default function App() {
   )
 }
 
-/** Puts the final lesson steps in place of the streamed ones, keeping the learner's question steps where they were. */
-function mergeSteps(lessonSteps: LessonStep[], current: LessonStep[]): LessonStep[] {
-  const result: LessonStep[] = []
+/** Puts the lesson's boards in place of the streamed ones, keeping the boards the learner added where they were. */
+function mergePages(lessonPages: Page[], current: LessonPage[]): LessonPage[] {
+  const result: LessonPage[] = []
   let n = 0
-  for (const s of current) {
-    if (s.question || s.verdict) result.push(s)
-    else if (n < lessonSteps.length) result.push(lessonSteps[n++])
+  for (const p of current) {
+    if (p.question || p.verdict) result.push(p)
+    else if (n < lessonPages.length) {
+      const fresh = lessonPages[n++]
+      // Keep the same object when nothing changed, so the board on screen is not redrawn.
+      result.push(JSON.stringify(fresh) === JSON.stringify(p) ? p : fresh)
+    }
   }
-  return [...result, ...lessonSteps.slice(n)]
+  return [...result, ...lessonPages.slice(n)]
 }

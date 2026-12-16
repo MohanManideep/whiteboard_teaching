@@ -48,6 +48,12 @@ export interface Prefs {
   speed?: number
   voice?: boolean
   voiceName?: string
+  /** Classroom board: the teacher speaks (default on). */
+  voiceOn?: boolean
+  /** Classroom board: show what the teacher says under the board. */
+  captions?: boolean
+  /** Classroom board: 0.85 slow, 1 normal, 1.2 fast. */
+  pace?: number
 }
 
 export function loadPrefs(): Prefs {

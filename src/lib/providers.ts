@@ -284,7 +284,7 @@ async function callGemini(c: OtherCall): Promise<CallResult> {
     ...(c.schema ? { responseMimeType: 'application/json', responseJsonSchema: jsonSchema(c.schema) } : {}),
     // Light thinking keeps answers quick; custom model IDs may not support this setting.
     // includeThoughts streams short thought summaries, so the connection never sits silent.
-    ...(known ? { thinkingConfig: { thinkingLevel: 'low', includeThoughts: true } } : {}),
+    ...(known ? { thinkingConfig: { thinkingLevel: c.effort ?? 'low', includeThoughts: true } } : {}),
   }
   const body = {
     system_instruction: { parts: [{ text: c.system }] },
@@ -339,6 +339,8 @@ export interface OtherCall {
   /** Called with the full text so far, as it streams in. */
   onText?: (text: string) => void
   onActivity?: (a: Activity) => void
+  /** How hard the model thinks (Gemini). Lessons use medium, everything else low. */
+  effort?: 'low' | 'medium'
 }
 
 export function callOther(c: OtherCall): Promise<CallResult> {

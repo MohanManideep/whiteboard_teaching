@@ -1,16 +1,18 @@
 import type { Material } from './material'
-import type { Lesson, Outline, Quiz, Step } from './schema'
+import type { Lesson, Outline, Page, Quiz } from './schema'
 
-export interface LessonStep extends Step {
-  /** Set for steps added to answer a learner's question. */
+/** A board of the lesson, or one added while learning. */
+export interface LessonPage extends Page {
+  /** Set for boards added to answer a learner's question. */
   question?: string
-  /** Set for steps that give feedback on the learner's answer to a check question. */
+  /** Set for boards that give feedback on the learner's answer to a check question. */
   verdict?: 'correct' | 'partly' | 'incorrect'
 }
 
 export interface TopicProgress {
   lesson: Lesson
-  steps: LessonStep[]
+  pages: LessonPage[]
+  /** The board the learner is on. */
   index: number
   qa: { question: string; reply: string }[]
   quiz?: Quiz
@@ -55,10 +57,19 @@ export function newId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 }
 
+/** Lessons saved by the older step-by-step version can't be played on the board; they are made again when opened. */
+function dropOldLessons(course: Course): Course {
+  const topics: Record<string, TopicProgress> = {}
+  for (const [name, p] of Object.entries(course.topics ?? {})) {
+    if (Array.isArray(p?.pages) && Array.isArray(p.lesson?.pages)) topics[name] = p
+  }
+  return { ...course, topics }
+}
+
 export async function listCourses(): Promise<Course[]> {
   try {
     const all = await run<Course[]>('readonly', (s) => s.getAll())
-    return all.sort((a, b) => b.updatedAt - a.updatedAt)
+    return all.map(dropOldLessons).sort((a, b) => b.updatedAt - a.updatedAt)
   } catch {
     return []
   }

@@ -1,42 +1,43 @@
-import type { LessonStep } from './library'
-import type { BoardItem } from './schema'
+import type { LessonPage } from './library'
 
-function boardToMarkdown(item: BoardItem): string {
-  switch (item.kind) {
-    case 'heading':
-      return `### ${item.text}`
-    case 'formula':
-      return `$$${item.text.replace(/^\$+|\$+$/g, '')}$$`
-    case 'bullets':
-      return [item.text, ...item.items.map((i) => `- ${i}`)].filter(Boolean).join('\n')
-    case 'flow':
-      return [item.text, item.items.join(' → ')].filter(Boolean).join('\n')
-    case 'compare': {
-      const rows = item.items.map((r) => `| ${r.split('|').map((c) => c.trim()).join(' | ')} |`)
-      const cols = item.items[0]?.split('|').length ?? 2
-      const divider = `|${' --- |'.repeat(cols)}`
-      return [item.text, rows[0], divider, ...rows.slice(1)].filter(Boolean).join('\n')
+/** What was written or drawn in one beat, as Markdown. */
+function written(page: LessonPage): string[] {
+  const out: string[] = []
+  for (const b of page.beats) {
+    const a = b.action
+    if (!a) continue
+    switch (a.type) {
+      case 'write':
+        if (a.text.trim()) out.push(/^\s*[-*•]\s+/.test(a.text) ? `- ${a.text.replace(/^\s*[-*•]\s+/, '')}` : a.text)
+        break
+      case 'formula':
+        if (a.text.trim()) out.push(`$$${a.text.trim().replace(/^\$+|\$+$/g, '')}$$`)
+        break
+      case 'sketch':
+        if (a.text.trim()) out.push(`*Sketch: ${a.text.trim()}*`)
+        break
+      case 'plot':
+        out.push(`*Graph of ${a.exprs.map((e) => `y = ${e}`).join(', ')}${a.text.trim() ? ` (${a.text.trim()})` : ''}*`)
+        break
     }
-    case 'note':
-      return `> ${item.text}`
-    default:
-      return [item.text, ...item.items].filter(Boolean).join('\n')
   }
+  return out
 }
 
-export function lessonToMarkdown(title: string, steps: LessonStep[]): string {
+export function lessonToMarkdown(title: string, pages: LessonPage[]): string {
   const parts = [`# ${title}`]
-  for (const s of steps) {
-    parts.push(`## ${s.question && !s.verdict ? `Q: ${s.question}` : s.title}`)
-    parts.push(...s.board.map(boardToMarkdown))
-    parts.push(`*${s.narration}*`)
-    if (s.check) parts.push(`**Quick check:** ${s.check}`)
+  for (const p of pages) {
+    parts.push(`## ${p.question && !p.verdict ? `Q: ${p.question}` : p.title}`)
+    const board = written(p)
+    if (board.length) parts.push(board.join('\n\n'))
+    parts.push(`> ${p.beats.map((b) => b.say.trim()).filter(Boolean).join(' ')}`)
+    if (p.check?.trim()) parts.push(`**Quick check:** ${p.check}`)
   }
   return parts.join('\n\n') + '\n'
 }
 
-export function downloadNotes(title: string, steps: LessonStep[]): void {
-  const blob = new Blob([lessonToMarkdown(title, steps)], { type: 'text/markdown' })
+export function downloadNotes(title: string, pages: LessonPage[]): void {
+  const blob = new Blob([lessonToMarkdown(title, pages)], { type: 'text/markdown' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = `${title.replace(/[^\w\- ]+/g, '').trim() || 'lesson'}.md`
