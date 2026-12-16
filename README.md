@@ -13,6 +13,7 @@ Give it a topic, your slides, notes or web links, add your own AI key (Anthropic
 - Lessons stream in: the first board starts while the rest are still being written.
 - Long PDFs: pick the pages to use (e.g. one chapter); very long files get a cost warning.
 - Simple controls: play / pause (or tap the board), previous / next board, captions, speed, and keyboard (space, arrows, R to replay a board).
+- **Keeps going when Gemini is busy:** if the chosen Gemini model is overloaded or out of free quota, a backup Gemini model (3.5 Flash-Lite, or Flash-Lite TTS for the voice) answers instead, and the loading screen says so.
 - **A natural teacher's voice:** with a Google Gemini key, each board is spoken by a Gemini voice (Sulafat by default; others in Settings), and the writing follows the voice sentence by sentence. Clips are kept on the device, so replaying a board is free. Free Gemini keys allow only a few voice clips a day; after that, or without a Gemini key, the most natural voice your device has for the lesson's language is used.
 - Raise your hand at any moment to ask a question (typed or spoken). The teacher answers on a new board, then carries on where it left off.
 - Quick-check questions after a board, with graded feedback.

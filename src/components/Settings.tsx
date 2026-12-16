@@ -184,8 +184,8 @@ export function Settings({ provider: providerId, apiKey, remember, model, level,
           )}
           {aiVoice && (
             <small>
-              Spoken by Google Gemini with {providerId === 'gemini' ? 'your Gemini key' : 'this Gemini key'}, one clip per board. Free keys allow only
-              about 10 clips a day; after that the device voice takes over.
+              Spoken by Google Gemini with {providerId === 'gemini' ? 'your Gemini key' : 'this Gemini key'}, one clip per board. Free keys allow only a
+              limited number of clips a day; after that the device voice takes over.
             </small>
           )}
         </label>

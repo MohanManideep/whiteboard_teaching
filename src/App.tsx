@@ -68,6 +68,8 @@ export default function App() {
   const [retry, setRetry] = useState<{ again: () => void } | null>(null)
   const [spent, setSpent] = useState(0)
   const [activity, setActivity] = useState('')
+  /** Set when a backup model answers because the chosen one is busy. */
+  const [takeover, setTakeover] = useState('')
 
   const settings: TutorSettings = { provider: providerId, apiKey, model, level }
   const progress: TopicProgress | null = course && topic ? (course.topics[topic] ?? null) : null
@@ -83,17 +85,22 @@ export default function App() {
       }
     })
     onUsage((dollars) => setSpent((s) => s + dollars))
-    onActivity((a) =>
+    onActivity((a) => {
+      if (a.kind === 'switching') {
+        setTakeover(`${a.from} is busy right now, so ${a.to} is answering instead.`)
+        setActivity('')
+        return
+      }
       setActivity(
         a.kind === 'thinking'
           ? 'The AI is thinking...'
           : a.kind === 'writing'
             ? `Writing... (${a.chars} characters so far)`
             : a.kind === 'retrying'
-              ? `The AI service is busy. Trying again (${a.attempt} of 3)...`
+              ? `The AI service is busy. Trying again${a.of > 1 ? ` (${a.attempt} of ${a.of})` : ''}...`
               : 'Connected. Waiting for the AI...',
-      ),
-    )
+      )
+    })
     return () => {
       onUsage(null)
       onActivity(null)
@@ -157,6 +164,7 @@ export default function App() {
   const run = async (label: string, task: () => Promise<void>, again: () => void) => {
     setError(null)
     setActivity('')
+    setTakeover('')
     setBusy(label)
     try {
       await task()
@@ -201,6 +209,7 @@ export default function App() {
     }
     setError(null)
     setActivity('')
+    setTakeover('')
     setBusy(`Preparing the lesson on "${name}"...`)
     setGenerating(true)
     let started = false
@@ -502,6 +511,7 @@ export default function App() {
             <div className="scribble" aria-hidden />
             <p>{busy}</p>
             {activity && <p className="activity">{activity}</p>}
+            {takeover && <p className="activity">{takeover}</p>}
             <small>
               {generating ? 'The lesson starts as soon as the first board is ready.' : 'This can take up to a minute.'} Keep this page open
               meanwhile.

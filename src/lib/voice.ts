@@ -11,7 +11,8 @@ export const AI_VOICES = [
   { name: 'Leda', label: 'youthful' },
 ] as const
 export const DEFAULT_AI_VOICE = 'Sulafat'
-const TTS_MODEL = 'gemini-3.8-flash-tts'
+/** The natural voice model, then a lighter one with its own free quota for when the first is busy or used up. */
+const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']
 
 /** One board's speech as one audio clip, with where each beat starts in it. */
 export interface BoardAudio {
@@ -28,9 +29,12 @@ export interface BoardAudio {
 export type VoiceProblem = 'quota' | 'key' | 'busy' | 'other'
 export class VoiceError extends Error {
   kind: VoiceProblem
-  constructor(message: string, kind: VoiceProblem) {
+  /** The HTTP status, when the API answered. */
+  status: number
+  constructor(message: string, kind: VoiceProblem, status = 0) {
     super(message)
     this.kind = kind
+    this.status = status
   }
 }
 
@@ -264,48 +268,64 @@ async function hash(text: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+/** Voice models that were busy, used up or missing, and until when to try the other one first. */
+const resting = new Map<string, number>()
+
 async function requestClip(apiKey: string, voice: string, lines: string[]): Promise<{ pcm: Int16Array; rate: number }> {
+  const now = Date.now()
+  const order = [...TTS_MODELS.filter((m) => (resting.get(m) ?? 0) <= now), ...TTS_MODELS.filter((m) => (resting.get(m) ?? 0) > now)]
+  const problems: VoiceProblem[] = []
+  for (const model of order) {
+    try {
+      return await requestClipFrom(apiKey, voice, lines, model)
+    } catch (e) {
+      if (!(e instanceof VoiceError) || e.kind === 'key') throw e
+      // A model this key cannot use counts like one with no clips left today.
+      const kind = e.status === 404 ? 'quota' : e.kind
+      problems.push(kind)
+      resting.set(model, Date.now() + (kind === 'quota' ? 6 * 3600_000 : kind === 'busy' ? 3 * 60_000 : 0))
+    }
+  }
+  const kind = problems.every((k) => k === 'quota') ? 'quota' : problems.includes('busy') ? 'busy' : 'other'
+  throw new VoiceError(kind === 'quota' ? 'The AI voice has reached its limit for today.' : 'The AI voice could not be made.', kind)
+}
+
+async function requestClipFrom(apiKey: string, voice: string, lines: string[], model: string): Promise<{ pcm: Int16Array; rate: number }> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 60_000)
   try {
-    for (let attempt = 0; ; attempt++) {
-      let res: Response
-      try {
-        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: lines.filter(Boolean).join('\n') }] }],
-            generationConfig: {
-              responseModalities: ['AUDIO'],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
-            },
-          }),
-          signal: ctrl.signal,
-        })
-      } catch {
-        throw new VoiceError('The AI voice could not be reached.', 'busy')
-      }
-      if (res.ok) {
-        const json = (await res.json()) as {
-          candidates?: { content?: { parts?: { inlineData?: { data?: string; mimeType?: string } }[] } }[]
-        }
-        const part = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)
-        if (!part?.inlineData?.data) throw new VoiceError('The AI voice returned no audio.', 'other')
-        const bytes = await decodeBase64(part.inlineData.data)
-        return readPcm(bytes, part.inlineData.mimeType ?? '')
-      }
-      const detail = await res.text().catch(() => '')
-      // A per-minute limit passes quickly; any other limit (the daily one) lasts until tomorrow.
-      if (res.status === 429) throw new VoiceError('The AI voice has reached its limit for now.', /PerMinute/i.test(detail) ? 'busy' : 'quota')
-      if (res.status === 401 || res.status === 403 || (res.status === 400 && /api.?key/i.test(detail)))
-        throw new VoiceError('The Gemini key for the voice did not work.', 'key')
-      if (res.status >= 500 && attempt < 1) {
-        await new Promise((r) => setTimeout(r, 3000))
-        continue
-      }
-      throw new VoiceError(`The AI voice could not be made (${res.status}).`, res.status >= 500 ? 'busy' : 'other')
+    let res: Response
+    try {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: lines.filter(Boolean).join('\n') }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+          },
+        }),
+        signal: ctrl.signal,
+      })
+    } catch {
+      throw new VoiceError('The AI voice could not be reached.', 'busy')
     }
+    if (res.ok) {
+      const json = (await res.json()) as {
+        candidates?: { content?: { parts?: { inlineData?: { data?: string; mimeType?: string } }[] } }[]
+      }
+      const part = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)
+      if (!part?.inlineData?.data) throw new VoiceError('The AI voice returned no audio.', 'other')
+      const bytes = await decodeBase64(part.inlineData.data)
+      return readPcm(bytes, part.inlineData.mimeType ?? '')
+    }
+    const detail = await res.text().catch(() => '')
+    // A per-minute limit passes quickly; any other limit (the daily one) lasts until tomorrow.
+    if (res.status === 429) throw new VoiceError('The AI voice has reached its limit for now.', /PerMinute/i.test(detail) ? 'busy' : 'quota', 429)
+    if (res.status === 401 || res.status === 403 || (res.status === 400 && /api.?key/i.test(detail)))
+      throw new VoiceError('The Gemini key for the voice did not work.', 'key', res.status)
+    throw new VoiceError(`The AI voice could not be made (${res.status}).`, res.status >= 500 ? 'busy' : 'other', res.status)
   } finally {
     clearTimeout(timer)
   }
@@ -316,7 +336,7 @@ const clips = new Map<string, Promise<BoardAudio>>()
 /** The board's speech in the chosen Gemini voice: from memory, from this device, or made once by the API. */
 export function boardAudio(apiKey: string, voice: string, page: LessonPage): Promise<BoardAudio> {
   const lines = boardLines(page)
-  const id = `${TTS_MODEL}|${voice}|${lines.join('\n')}`
+  const id = `${TTS_MODELS[0]}|${voice}|${lines.join('\n')}`
   let clip = clips.get(id)
   if (!clip) {
     clip = (async () => {

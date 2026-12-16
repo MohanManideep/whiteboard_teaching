@@ -370,13 +370,26 @@ export function makeQuiz(settings: TutorSettings, material: Material, lesson: Le
     QuizSchema,
   )
 }
+/** When Google's daily free quota resets (midnight in California), in the learner's own time. */
+function quotaResetTime(): string {
+  const now = new Date()
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }).formatToParts(now)
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0)
+  const sinceMidnight = (part('hour') * 3600 + part('minute') * 60 + part('second')) * 1000
+  return new Date(now.getTime() - sinceMidnight + 86_400_000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+}
+
 export function friendlyError(err: unknown): string {
   if (err instanceof ProviderError) {
     const msg = err.message.toLowerCase()
     if (err.status === 401 || (err.status === 400 && msg.includes('api key'))) return 'Your API key was not accepted. Please check it and try again.'
     if (err.status === 403) return 'Your API key does not have access to this model or feature.'
     if (err.status === 404) return 'This model is not available for your API key. Pick another model in Settings.'
-    if (err.status === 429) return msg.includes('quota') || msg.includes('billing') ? 'Your account is out of credit or quota.' : 'Rate limit reached. Wait a minute and try again.'
+    if (err.status === 429) {
+      if (/PerDay/i.test(err.detail)) return `The free daily quota of this key is used up. It resets at ${quotaResetTime()} (your time).`
+      if (/PerMinute/i.test(err.detail)) return 'Rate limit reached. Wait a minute and try again.'
+      return msg.includes('quota') || msg.includes('billing') ? 'Your account is out of credit or quota.' : 'Rate limit reached. Wait a minute and try again.'
+    }
     if (err.status >= 500) return 'The AI model is overloaded right now. Try again in a minute, or pick another model in Settings.'
     if (err.status === 0) return err.message
     return `The request was rejected: ${err.message}`

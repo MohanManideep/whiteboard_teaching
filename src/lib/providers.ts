@@ -19,6 +19,8 @@ export interface ProviderInfo {
   keyUrl: string
   keyHost: string
   models: ModelInfo[]
+  /** Models that take over, in this order, when the chosen one is overloaded or out of free quota. */
+  backups?: string[]
   looksValid: (key: string) => boolean
 }
 
@@ -63,6 +65,8 @@ export const PROVIDERS: ProviderInfo[] = [
       { id: 'gemini-4-argon', label: 'Gemini 4 Argon (best)' },
       { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (cheapest)' },
     ],
+    // Free keys often get "overloaded" errors on the newest Flash; each model also has its own free quota.
+    backups: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
     looksValid: (k) => k.length > 20,
   },
 ]
@@ -72,9 +76,12 @@ export const provider = (id: ProviderId) => PROVIDERS.find((p) => p.id === id) ?
 /** An HTTP error from OpenAI or Gemini, mapped to a friendly message later. */
 export class ProviderError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** The raw error body, for details such as which quota ran out. */
+  detail: string
+  constructor(status: number, message: string, detail = '') {
     super(message)
     this.status = status
+    this.detail = detail
   }
 }
 
@@ -119,7 +126,13 @@ function documentsAsText(m: Material, intro: string): { pdfs: { name: string; da
 }
 
 /** What the AI is doing right now, shown on the loading screen. */
-export type Activity = { kind: 'waiting' } | { kind: 'thinking' } | { kind: 'writing'; chars: number } | { kind: 'retrying'; attempt: number }
+export type Activity =
+  | { kind: 'waiting' }
+  | { kind: 'thinking' }
+  | { kind: 'writing'; chars: number }
+  | { kind: 'retrying'; attempt: number; of: number }
+  /** The chosen model is busy, so another one takes over. */
+  | { kind: 'switching'; from: string; to: string }
 
 export interface Turn {
   role: 'user' | 'assistant'
@@ -149,6 +162,7 @@ async function streamSSE(
   body: unknown,
   onEvent: (data: Record<string, unknown>, event: string) => void,
   onActivity?: (a: Activity) => void,
+  retries: number[] = BUSY_RETRY_MS,
 ): Promise<void> {
   const started = Date.now()
   let busyRetries = 0
@@ -168,17 +182,22 @@ async function streamSSE(
         signal: controller.signal,
       })
       if (!res.ok) {
-        const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } }
-        const msg = json.error?.message ?? `Request failed (${res.status}).`
+        const raw = await res.text().catch(() => '')
+        let msg = `Request failed (${res.status}).`
+        try {
+          msg = (JSON.parse(raw) as { error?: { message?: string } }).error?.message ?? msg
+        } catch {
+          // Not JSON: keep the status.
+        }
         // Overloaded or briefly unavailable: wait and try again a few times.
         const busy = res.status === 503 || res.status === 500 || res.status === 529 || (res.status === 429 && !/quota|billing/i.test(msg))
-        if (busy && busyRetries < BUSY_RETRY_MS.length) {
-          onActivity?.({ kind: 'retrying', attempt: busyRetries + 1 })
-          await new Promise((r) => setTimeout(r, BUSY_RETRY_MS[busyRetries++]))
+        if (busy && busyRetries < retries.length) {
+          onActivity?.({ kind: 'retrying', attempt: busyRetries + 1, of: retries.length })
+          await new Promise((r) => setTimeout(r, retries[busyRetries++]))
           attempt--
           continue
         }
-        throw new ProviderError(res.status, msg)
+        throw new ProviderError(res.status, msg, raw)
       }
       onActivity?.({ kind: 'waiting' })
       const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
@@ -270,16 +289,55 @@ async function callOpenAI(c: OtherCall): Promise<CallResult> {
   return { text: out, inputTokens: (done.usage?.input_tokens ?? 0) - cached, cachedTokens: cached, outputTokens: done.usage?.output_tokens ?? 0 }
 }
 
-/** One structured request to the Gemini API, streamed. */
+/** Gemini models that recently said they were overloaded or out of quota, and until when to try others first. */
+const resting = new Map<string, number>()
+
+/** Overloaded, rate-limited or out of quota: another model may still answer. */
+function tryAnother(e: unknown): e is ProviderError {
+  return e instanceof ProviderError && (e.status >= 500 || e.status === 429)
+}
+
+const shortName = (id: string) => provider('gemini').models.find((m) => m.id === id)?.label.replace(/\s*\(.*\)$/, '') ?? id
+
+/**
+ * One structured request to Gemini. When the chosen model is overloaded or out of free quota,
+ * the backup models take over, and a busy model is skipped for a few minutes.
+ */
 async function callGemini(c: OtherCall): Promise<CallResult> {
+  const all = [c.model, ...(provider('gemini').backups ?? []).filter((m) => m !== c.model)]
+  const now = Date.now()
+  const order = [...all.filter((m) => (resting.get(m) ?? 0) <= now), ...all.filter((m) => (resting.get(m) ?? 0) > now)]
+  let first: unknown = null
+  for (let i = 0; i < order.length; i++) {
+    const model = order[i]
+    const last = i === order.length - 1
+    try {
+      if (model !== c.model) c.onActivity?.({ kind: 'switching', from: shortName(c.model), to: shortName(model) })
+      // With another model to try, one quick retry is enough before moving on.
+      return await callGeminiModel(c, model, last ? BUSY_RETRY_MS : [2000])
+    } catch (e) {
+      const backup = model !== c.model
+      if (!tryAnother(e) && !(backup && e instanceof ProviderError && e.status !== 0)) throw e
+      first ??= e
+      if (tryAnother(e)) {
+        const daily = e.status === 429 && /PerDay/i.test(e.detail)
+        resting.set(model, Date.now() + (daily ? 6 * 3600_000 : e.status === 429 ? 60_000 : 3 * 60_000))
+      }
+      if (last) throw first
+    }
+  }
+  throw first
+}
+
+async function callGeminiModel(c: OtherCall, model: string, retries: number[]): Promise<CallResult> {
   const { pdfs, text } = documentsAsText(c.material, c.intro)
   const contents = [
     { role: 'user', parts: [...pdfs.map((p) => ({ inline_data: { mime_type: 'application/pdf', data: p.data } })), { text }] },
     ...c.history.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.text }] })),
     { role: 'user', parts: [{ text: c.instruction }] },
   ]
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(c.model)}:streamGenerateContent?alt=sse`
-  const known = provider('gemini').models.some((m) => m.id === c.model)
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`
+  const known = provider('gemini').models.some((m) => m.id === model)
   const generationConfig = {
     ...(c.schema ? { responseMimeType: 'application/json', responseJsonSchema: jsonSchema(c.schema) } : {}),
     // Light thinking keeps answers quick; custom model IDs may not support this setting.
@@ -310,7 +368,7 @@ async function callGemini(c: OtherCall): Promise<CallResult> {
     }
     if (cand?.finishReason) finish = cand.finishReason
     if (data.usageMetadata) usage = data.usageMetadata as typeof usage
-  }, c.onActivity)
+  }, c.onActivity, retries)
   if (blocked || finish === 'SAFETY' || finish === 'PROHIBITED_CONTENT') {
     throw new Error('The AI declined this request. Try a different topic or rephrase your question.')
   }
