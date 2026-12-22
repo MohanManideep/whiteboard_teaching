@@ -1,4 +1,4 @@
-import { decimal, equals, exact, fraction, hasX, isDegrees, isNum, LEVEL, neatTree, noted, num, plotable, say, show, simplify, tex, useDecimals } from '../algebra'
+import { decimal, equals, exact, fraction, hasX, isDegrees, isNum, LEVEL, neatTree, noted, num, plotable, say, show, simplify, tex, setDecimals } from '../algebra'
 import { derive, integrate, type Rule } from '../calculus'
 import { evaluate, parse, type Node } from '../expr'
 import type { Lesson } from '../schema'
@@ -372,7 +372,7 @@ function row(text: string, [u, w]: string[]): Row | null {
 /** A worked lesson when the topic is a maths problem; null when it is anything else. */
 export function solve(topic: string): Lesson | null {
   let s = tidyInput(topic)
-  useDecimals(/\d\.\d/.test(topic))
+  setDecimals(/\d\.\d/.test(topic))
   try {
     const d = s.match(/^(?:(?:find|what is|calculate|compute)\s+)?(?:the\s+)?(?:derivative of|differentiate|derive|d\/dx(?:\s+of)?)\s+(.+)$/i)
     if (d) return hasX(parse(d[1])) || /^[\d\s.()+*/^-]+$/.test(d[1]) ? derivativeLesson(`Derivative of ${d[1]}`, parse(d[1])) : null

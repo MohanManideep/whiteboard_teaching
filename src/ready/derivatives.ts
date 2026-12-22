@@ -17,10 +17,10 @@ const topics: ReadyTopic[] = [
         ]),
         board('Zoom in', [
           ['Here is the trick that started calculus: zoom in.', title('The trick: zoom in')],
-          ['Take a curve, and pick a point on it.', draw('d', '<path id="curve" d="M30 270 Q200 262 370 30" stroke="blue" stroke-width="3" fill="none"/><circle id="p" cx="170" cy="214" r="6" stroke="red" fill="red"/>')],
-          ['Now pick a second point, a little further along, and draw a straight line through both.', draw('d', '<circle id="q" cx="318" cy="105" r="6" stroke="black" fill="black"/><path d="M100 266 L388 53" stroke="black" stroke-width="2"/>')],
+          ['Take a curve, and pick a point on it.', draw('d', '<path id="curve" d="M30 270 Q200 262 370 30" stroke="blue" stroke-width="3" fill="none"/><circle id="p" cx="170" cy="225" r="6" stroke="red" fill="red"/>')],
+          ['Now pick a second point, a little further along, and draw a straight line through both.', draw('d', '<circle id="q" cx="318" cy="96" r="6" stroke="black" fill="black"/><path d="M110 278 L365 54" stroke="black" stroke-width="2"/>')],
           ['The slope of this line is only roughly right. But watch: slide the second point closer and closer.', write('n1', '- Two points: a rough slope')],
-          ['In the end, the line just touches the curve at our point. It is called the tangent.', draw('d', '<path id="tan" d="M60 270 L330 133" stroke="red" stroke-width="3"/><text x="344" y="150" font-size="19" fill="red">tangent</text>')],
+          ['In the end, the line just touches the curve at our point. It is called the tangent.', draw('d', '<path id="tan" d="M70 284 L330 131" stroke="red" stroke-width="3"/><text x="312" y="168" font-size="19" fill="red">tangent</text>')],
           ['The slope of that tangent is the derivative at this point.', write('n2', '- Tangent slope = derivative', 'red')],
           ['Even a curve looks straight if you zoom in enough. The Earth is round, and still your street looks flat.', point('d.p', 'circle')],
         ], ['What is the derivative at a point of a curve?', 'The slope of the tangent there', ['The height of the curve there', 'The area under the curve', 'The length of the curve'], 'Zoom in at the point and the curve looks like its tangent line. The slope of that line is the derivative.']),

@@ -1,4 +1,5 @@
 import type { Lesson, Page } from '../lib/schema'
+import type { WrittenAnswer } from '../lib/teacher/answer'
 import { board as page, type Check, type Line } from '../lib/teacher/beats'
 import { seeded, shuffled } from '../lib/teacher/text'
 
@@ -33,4 +34,8 @@ export interface ReadyTopic {
   title: string
   description: string
   lesson: Lesson
+  /** More boards for learners who want the details; beginners do not get them. */
+  deeper?: Page[]
+  /** Questions people often ask, with an answer for each. */
+  answers?: WrittenAnswer[]
 }

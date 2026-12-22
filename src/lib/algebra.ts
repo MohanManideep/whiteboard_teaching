@@ -13,7 +13,7 @@ export const same = (a: Node, b: Node) => JSON.stringify(a) === JSON.stringify(b
 
 /** Whether answers are shown as decimals: only when the learner wrote decimals. */
 let decimals = false
-export const useDecimals = (yes: boolean) => {
+export const setDecimals = (yes: boolean) => {
   decimals = yes
 }
 

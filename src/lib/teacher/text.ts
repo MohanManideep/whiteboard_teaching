@@ -66,6 +66,7 @@ export function clean(text: string): string {
   const math: string[] = []
   s = s.replace(/\$[^$]+\$/g, (m) => `\u0001${math.push(m) - 1}\u0001`)
   for (let i = 0; i < 3; i++) s = s.replace(/\s*\([^()]*\)/g, '')
+  s = s.replace(/\s*\[[^\]]*\p{L}{3}[^\]]*\]/gu, '')
   s = s.replace(/\u0001(\d+)\u0001/g, (_, n: string) => math[Number(n)])
   return s
     .replace(/\s+([,.;:!?])/g, '$1')
@@ -156,7 +157,7 @@ export function keyPhrases(text: string, lang = 'en', title = ''): Phrase[] {
     const best = [...p.forms.entries()].sort((a, b) => b[1] - a[1])[0][0]
     // Lower case unless its first word is always written with a capital (a name).
     const first = best.split(' ')[0]
-    p.text = small.has(first.toLowerCase()) ? first.toLowerCase() + best.slice(first.length) : best
+    p.text = small.has(first.toLowerCase()) && !/\s\p{Lu}/u.test(best) ? first.toLowerCase() + best.slice(first.length) : best
     const inTitle = p.stems.some((s) => titleStems.has(s)) ? 1.3 : 1
     // Seen once and ending in s, it may be a verb: "magma collects".
     const unsure = p.count === 1 && p.stems.length > 1 && /[^s]s$/.test(best) ? 0.5 : 1

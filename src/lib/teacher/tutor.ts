@@ -1,8 +1,9 @@
-import { matchReady, readyCourse } from '../../ready'
+import { matchReady, pickTopic, readyCourse } from '../../ready'
+import type { ReadyTopic } from '../../ready/kit'
 import type { Course, TopicProgress } from '../library'
 import { hasLinks, readPdfText, type Material, type Source } from '../material'
 import type { Lesson, Outline, Page } from '../schema'
-import { answerBoard, answerFromText, unknownBoard } from './answer'
+import { answerBoard, answerFromBoards, answerFromText, unknownBoard, writtenAnswer } from './answer'
 import { findSections, planTopics, readMaterial, type Section } from './doc'
 import { buildLesson } from './lesson'
 import { looksLikeMaths, solve } from './solver'
@@ -110,16 +111,19 @@ export interface Written {
   by: 'ready' | 'builtin'
 }
 
+/** A ready-made lesson at the learner's level: the details are left out for beginners. */
+const atLevel = (t: ReadyTopic, simple: boolean): Lesson => (simple || !t.deeper ? t.lesson : { ...t.lesson, pages: [...t.lesson.pages, ...t.deeper] })
+
 /** Lessons that need nothing but this app: ready-made ones and worked maths problems. */
-export async function instantLesson(course: Pick<Course, 'readyId'>, topic: string): Promise<Written | null> {
+export async function instantLesson(course: Pick<Course, 'readyId'>, topic: string, simple = true): Promise<Written | null> {
   const own = (await readyCourse(course.readyId)?.load())?.find((t) => t.title === topic)
-  if (own) return { lesson: own.lesson, by: 'ready' }
+  if (own) return { lesson: atLevel(own, simple), by: 'ready' }
   const solved = solve(topic)
   return solved && { lesson: solved, by: 'builtin' }
 }
 
 export async function writeLesson(course: Course, topic: string, simple: boolean, onStatus: Status): Promise<Written> {
-  const instant = await instantLesson(course, topic)
+  const instant = await instantLesson(course, topic, simple)
   if (instant) return instant
   const doc = readMaterial(await readPdfText(course.material, onStatus))
   const planned = planTopics(doc).find((t) => t.title === topic)?.sections
@@ -131,7 +135,7 @@ export async function writeLesson(course: Course, topic: string, simple: boolean
   if (found) return found
   if (planned) throw new Error(TOO_LITTLE)
   const ready = matchReady(topic)
-  if (ready) return { lesson: (await ready.load())[0].lesson, by: 'ready' }
+  if (ready) return { lesson: atLevel(pickTopic(await ready.load(), topic), simple), by: 'ready' }
   if (looksLikeMaths(topic)) throw new Error(cannotSolve(topic))
   onStatus(`Looking up "${topic}" on Wikipedia...`)
   const article = readMaterial({ sources: [articleSource(await findArticle(topic, simple))] })
@@ -147,8 +151,16 @@ export async function answer(course: Course, progress: TopicProgress, question: 
   const topic = lesson.title
   const solved = solve(question)
   if (solved) return solved.pages[0]
+  // The lesson may come from a ready-made course even when the learner named the topic inside another one.
+  const ready = await (readyCourse(course.readyId) ?? matchReady(topic))?.load()
+  const written = ready && writtenAnswer(question, ready.flatMap((t) => t.answers ?? []), topic)
+  if (written) return written
+  const boards = progress.pages.filter((p) => !p.question && !p.verdict)
+  const current = progress.pages.slice(0, progress.index + 1).filter((p) => !p.question && !p.verdict).pop()
+  const here = answerFromBoards(question, lesson, boards, current)
+  if (here) return here
   const doc = readMaterial(course.material)
-  const said = progress.pages.filter((p) => !p.question && !p.verdict).map((p) => p.beats.map((b) => b.say).join(' '))
+  const said = boards.map((p) => p.beats.map((b) => b.say).join(' '))
   const known = answerFromText(question, said, doc.sections, lesson.language, topic)
   if (known) return known
   try {

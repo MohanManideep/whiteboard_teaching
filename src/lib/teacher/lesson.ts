@@ -33,7 +33,7 @@ export interface Point {
 
 const MAX_SAY = 27
 const TERM = `(?:(?:the|an?)\\s+)?([\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}'’ -]{1,42}?)`
-const DEFINE = new RegExp(`^${TERM}(?:,[^,]{2,40},)?\\s+(?:is|are|was|were|means|refers? to|is defined as|are defined as|can be defined as|is called|is known as)\\s+((?:an?|the|any|one of|when|how|what|where)\\s.{12,})$`, 'iu')
+const DEFINE = new RegExp(`^${TERM}(?:,[^,]{2,80},)?\\s+(?:is|are|was|were|means|refers? to|is defined as|are defined as|can be defined as|is called|is known as)\\s+((?:an?|the|any|one of|when|how|what|where)\\s.{12,})$`, 'iu')
 const PRONOUN = /^(it|they|this|these|those|that|he|she|its|their|his|her|such|both|here|there|another|other|others|one|some|(?:in|during|at|for|by|from|to|on|with|because of) (?:this|these|that|those|it|its|their|them|such))\b/i
 const NOT_A_TERM = /^(it|this|that|these|those|they|there|he|she|we|you|one|here|what|which|who|another|example|reason|result|first|second|last|next|most|many|some|all|each|goal|aim|purpose|idea|problem|question|answer|following|main|other|both|such|around|above|below|under|in|on|at|with|without|for|from|by|to|of|when|if|although|while|because|as|since|after|before|during|unlike|like|inside|within|between|among|today|now)\b/i
 const PARTS =
@@ -44,6 +44,12 @@ const CAUSE: [RegExp, boolean][] = [
   [/^(?:Because|Since|When|If)\s+(.{8,90}?),\s+(?:then\s+)?(.{10,})$/, false],
 ]
 
+/** Openings that point back to the sentence before. */
+const LINK = /^(?:however|but|instead|therefore|thus|hence|so|then|also|moreover|similarly|in contrast|on the other hand|as a result|consequently|furthermore|additionally|in addition|nevertheless|nonetheless|yet|and|meanwhile|likewise)\b,?\s+/i
+const BACKWARD = /\b(?:this|these|those|such|the (?:former|latter|same|other)|he|she|they|his|her|their)\b/i
+/** True when a sentence cannot be understood without the one before it. */
+const leansBack = (say: string) => PRONOUN.test(say) || /\bthen\b/i.test(say.split(' ').slice(0, 8).join(' ')) || BACKWARD.test(say.split(' ').slice(0, 6).join(' '))
+
 /** Shortens a sentence to something a teacher could say in one breath; empty when that is not possible. */
 export function speakableSentence(sentence: string): string {
   let s = clean(sentence).replace(/^[-–•*]\s*/, '')
@@ -53,12 +59,61 @@ export function speakableSentence(sentence: string): string {
   }
   if (wordCount(s) > MAX_SAY) {
     const cuts = [...s.matchAll(/,\s+(?=(?:which|and|but|while|whereas|where|with|including|such as|so|although|as)\b)|\s+[–—]\s+/g)].map((m) => m.index)
-    const cut = cuts.filter((i) => wordCount(s.slice(0, i)) >= 8 && wordCount(s.slice(0, i)) <= MAX_SAY).pop()
+    const cut = cuts.filter((i) => wordCount(s.slice(0, i)) >= 8 && wordCount(s.slice(0, i)) <= MAX_SAY && !inList(s, i)).pop()
     if (cut === undefined) return ''
     s = `${s.slice(0, cut)}.`
   }
   s = capital(s.trim())
   return /[.!?。！？।…]["'”’)]?$/.test(s) ? s : `${s.replace(/[:;,]$/, '')}.`
+}
+
+/** True when the comma at this place stands between the items of a list. */
+function inList(s: string, at: number): boolean {
+  const after = s.slice(at)
+  // "hot lava, volcanic ash, and gases": the comma before is close, and no verb follows.
+  if (/^,\s+(?:and|or)\b/.test(after)) return /,[^,]{2,40}$/.test(s.slice(0, at)) || !/^,\s+(?:and|or)\s+(?:\S+\s+){0,4}?(?:is|are|was|were|has|have|had|can|could|may|will|would|\p{L}{3,}(?:ed|es))\b/iu.test(after)
+  return /^,\s+[^\s,]+(?:\s[^\s,]+){0,3},?\s+(?:and|or)\s/.test(after)
+}
+
+/** Text that fits the board, cut only where a clause ends; null when it would stop in the middle of a thought. */
+export function tidy(text: string, max: number): string | null {
+  const s = text.trim().replace(/[.!?;:,]+$/, '')
+  if (s.length <= max) return s
+  const ends = [...s.matchAll(/[,;:]\s|\s[–—-]\s|\s(?=(?:because|while|whereas|when|although|so that|in order to)\s)/g)].map((m) => m.index).filter((i) => i <= max && !inList(s, i))
+  // "Where the ridge is above the sea, ..." is only the first half of a thought.
+  if (/^(?:where|when|if|because|since|as|although|while|to|after|before|developed)\s/i.test(s)) return null
+  for (const i of ends) {
+    const cut = s.slice(0, i).replace(/[\s,;:–-]+$/, '')
+    if (wordCount(cut) < 3 && /,/.test(s[i])) return null
+    if (wordCount(cut) >= 4 && gist(cut, 999) === cut && !BROKEN.test(cut)) return cut
+  }
+  return null
+}
+/** "Volcanoes are not found" says something wrong when the rest of the sentence is missing, and "are found" says nothing. */
+const BROKEN = /\b(?:not|never|no|nor|cannot|rarely|hardly|few|only)\b|n't\b|\b(?:is|are|was|were|be|been) (?:\p{L}+ed|found|made|known|seen|built)$/iu
+
+/** "a mountain that ...", "rocks that ..."; but not "found on other planets". */
+const NOUNLIKE = /^(?:an?|the|any|one of|when|how|what|where)\s|^(?:\p{L}+\s){0,3}\p{L}{3,}s\s+(?:that|which|of|with|who|where|in|made|formed|built)\b/iu
+
+/** What a topic is, in one sentence, even when the text says it in a very long one. */
+function definition(raw: string, topicStems: Set<string>, language: string): Omit<Point, 'order' | 'score'> | null {
+  if (!topicStems.size) return null
+  const s = clean(raw).replace(/^((?:(?:the|an?)\s+)?[^,.;]{2,40}?)\s+or\s+[^,.;]{2,40}?\s+(?=(?:is|are|was|were)\s)/i, '$1 ')
+  const m = new RegExp(`^${TERM}(?:,[^,]{2,80},)?\\s+(is|are|was|were|means|refers? to)\\s+(.{12,})$`, 'iu').exec(s.replace(/[.!?]$/, ''))
+  if (!m || NOT_A_TERM.test(m[1]) || leansBack(s) || BROKEN.test(m[3].slice(0, 30)) || (!/^(?:means|refers?)/i.test(m[2]) && !NOUNLIKE.test(m[3]))) return null
+  const stems = keyStems(m[1], language)
+  if (!stems.length || stems.length > topicStems.size + 1 || ![...topicStems].every((t) => stems.includes(t))) return null
+  let gloss = m[3]
+  const head = wordCount(s) - wordCount(gloss)
+  if (head + wordCount(gloss) > MAX_SAY) {
+    const cuts = [...gloss.matchAll(/[,;]\s|\s[–—]\s|\s(?=(?:which|that|where|who|when|while|because|in which)\s)/g)].map((x) => x.index).filter((i) => !inList(gloss, i) && wordCount(gloss.slice(0, i)) >= 4 && head + wordCount(gloss.slice(0, i)) <= MAX_SAY)
+    const cut = cuts.pop()
+    if (cut === undefined) return null
+    gloss = gloss.slice(0, cut)
+  }
+  gloss = gloss.replace(/,\s+(?:often|usually|typically|especially|mostly|generally)\s[^,]*$/i, '')
+  const start = s.slice(0, s.indexOf(m[3]))
+  return { kind: 'define', say: capital(`${start}${gloss}`.trim()) + '.', term: m[1].trim(), gloss }
 }
 
 /** Splits "a, b and c" into its items; empty when it is not a short, clean list. */
@@ -68,18 +123,12 @@ function enumeration(text: string): string[] {
     .split(/,\s*(?:and|or|as well as)\s+|,\s+|\s+(?:and|as well as)\s+/i)
     .map((x) => dropArticle(x.trim()))
     .filter(Boolean)
-  return items.length >= 2 && items.length <= 6 && items.every((x) => wordCount(x) <= 5 && x.length <= 34) ? items : []
+  return items.length >= 2 && items.length <= 6 && items.every((x) => wordCount(x) <= 5 && x.length <= 34 && !/\b(?:left|right|upper|lower|inner|outer|first|second)$/i.test(x)) ? items : []
 }
 
 /** Drops an opening like "In summer," or "When the light is strong,". */
-const INTRO = /^(?:In|By|During|Since|After|Before|Around|When|If|As|While|Although|Unlike|Despite|Because|At|On|For)\s[^,]{2,60},\s+/
-function short(s: string, max: number): string {
-  const all = telegraph(dropArticle(s.replace(INTRO, '')))
-  const cut = gist(all, max)
-  // "Volcanoes are not found" says something wrong when the rest of the sentence is missing, and "are found" says nothing.
-  const broken = cut.length < all.length - 1 && /\b(?:not|never|no|nor|cannot|rarely|hardly|few|only)\b|n't\b|\b(?:is|are|was|were|be|been) (?:\p{L}+ed|found|made|known|seen|built)$/iu.test(all.slice(0, cut.length + 1).trim())
-  return capital(broken ? gist(all, 110) : cut)
-}
+const INTRO = /^(?:According to|Sometimes|Commonly|In|By|During|Since|After|Before|Around|When|If|As|While|Although|Unlike|Despite|Because|At|On|For)\b[^,]{0,60},\s+/
+const short = (s: string, max: number): string => capital(tidy(telegraph(dropArticle(s.replace(INTRO, ''))), max) ?? '')
 
 const YEAR = /\b(1[0-9]\d{2}|20\d{2})\b/
 
@@ -94,7 +143,7 @@ function classify(raw: string, order: number, english: boolean): Point | null {
   const math = say.match(/\$([^$]*(?:=|\\(?:to|approx|propto|le|ge))[^$]*)\$/)
   if (math) return { ...p, kind: 'formula', tex: math[1] }
   const d = DEFINE.exec(body)
-  if (d && !NOT_A_TERM.test(d[1]) && wordCount(d[1]) <= 5 && !/\b(of|in|that|for)\b/i.test(d[1].slice(-4))) {
+  if (d && !NOT_A_TERM.test(d[1]) && !/\b(?:examples?|causes?|reasons?|results?|effects?|parts?|date|name|word)\b/i.test(d[1]) && wordCount(d[1]) <= 5 && !/\b(of|in|that|for)\b/i.test(d[1].slice(-4))) {
     return { ...p, kind: 'define', term: d[1].trim(), gloss: d[2].trim() }
   }
   const parts = PARTS.exec(body)
@@ -107,7 +156,8 @@ function classify(raw: string, order: number, english: boolean): Point | null {
     const m = re.exec(body)
     if (!m || PRONOUN.test(m[1])) continue
     const [cause, effect] = swapped ? [m[2], m[1]] : [m[1], m[2]]
-    return { ...p, kind: 'cause', cause: short(cause, 44), effect: short(effect, 44) }
+    const [from, to] = [short(cause, 46), short(effect, 46)]
+    return from && to ? { ...p, kind: 'cause', cause: from, effect: to } : p
   }
   if (/\b(whereas|unlike|in contrast|on the other hand|rather than|compared (?:to|with)|differs?)\b/i.test(say)) return { ...p, kind: 'contrast' }
   if (/\b\d[\d,.]*\s?(?:%|percent|per cent|million|billion|trillion|km|kilomet|met(?:er|re)|kg|°|degrees|times|years)/i.test(say)) return { ...p, kind: 'number' }
@@ -127,7 +177,7 @@ function toldSteps(list: string[]): { from: number; to: number; items: string[];
   while (to < list.length && STEP_ON.test(list[to])) to++
   if (to - from < 3) return null
   const told = list.slice(from, Math.min(to, from + 5)).map(speakableSentence)
-  const items = list.slice(from, Math.min(to, from + 5)).map((s) => capital(short(clean(s).replace(STEP_ONE, '').replace(STEP_ON, ''), 44)))
+  const items = list.slice(from, Math.min(to, from + 5)).map((s) => capital(short(clean(s).replace(STEP_ONE, '').replace(STEP_ON, ''), 56)))
   return items.every((x) => x.length > 3) && told.every(Boolean) ? { from, to, items, told } : null
 }
 
@@ -137,6 +187,7 @@ export function findPoints(sections: Section[], terms: Phrase[], language: strin
   const weight = new Map<string, number>()
   for (const t of terms.slice(0, 25)) for (const s of t.stems) weight.set(s, Math.max(weight.get(s) ?? 0, Math.sqrt(t.score)))
   const points: Point[] = []
+  const topicStems = new Set(keyStems(dropArticle(topic.replace(/\s\(\d+\)$/, '').split(':').pop() ?? topic), language))
   let order = 0
   for (const [si, section] of sections.entries()) {
     const add = (p: Point | null) => {
@@ -162,7 +213,7 @@ export function findPoints(sections: Section[], terms: Phrase[], language: strin
               .replace(new RegExp(`(?:^|\\s)(?:In|By|On|Around|Since|From|During)?\\s*(?:\\d{1,2}\\s+)?(?:\\p{Lu}\\p{Ll}+\\s+)?(?:\\d{1,2},\\s*)?${y},?`, 'iu'), ' ')
               .trim()
             const found = /\b(?:discovered|showed|found|proved|demonstrated|announced|realized|suggested) that (.{12,})/i.exec(plain)
-            return { when: y ?? '', what: short(found ? found[1] : plain, 46), say: speakableSentence(s) }
+            return { when: y ?? '', what: short(found ? found[1] : plain, 60), say: speakableSentence(s) }
           })
           events.sort((x, y) => Number(x.when) - Number(y.when))
           if (events.every((e) => e.what.length > 6 && e.say)) add({ kind: 'dates', say: '', events, order: order++, score: 0, term: section.title })
@@ -171,7 +222,8 @@ export function findPoints(sections: Section[], terms: Phrase[], language: strin
         if (steps) add({ kind: 'steps', say: '', items: steps.items, told: steps.told, order: order++, score: 0, term: section.title })
         list.forEach((s, i) => {
           if (steps && i >= steps.from && i < steps.to) return
-          const p = classify(s, order++, english)
+          const what = english ? definition(s, topicStems, language) : null
+          const p = what ? { ...what, order: order++, score: 1 } : classify(s, order++, english)
           if (p && i === 0 && bi === 0) p.score += 0.8
           add(p)
         })
@@ -179,7 +231,6 @@ export function findPoints(sections: Section[], terms: Phrase[], language: strin
     }
     order += 10
   }
-  const topicStems = new Set(keyStems(topic, language))
   const seen: Set<string>[] = []
   return points.filter((p) => {
     const stems = keyStems([p.say, ...(p.items ?? []), ...(p.events ?? []).map((e) => e.what)].join(' '), language)
@@ -191,7 +242,7 @@ export function findPoints(sections: Section[], terms: Phrase[], language: strin
     p.score += WEIGHT[p.kind] + about
     if (p.kind === 'define' && keyStems(p.term ?? '', language).some((s) => topicStems.has(s))) p.score += 2.5
     if (p.kind === 'fact' && !unique.size) p.score = 0
-    if (PRONOUN.test(p.say)) p.score -= 2.2
+    if (leansBack(p.say)) p.score -= 1.2
     const n = wordCount(p.say)
     if (n > 24) p.score -= 0.4
     return true
@@ -204,10 +255,17 @@ function lead(s: string): string {
   return wordCount(t) >= 4 && !/\b(?:are|is|include|includes|of|following)\.$/i.test(t) ? t : ''
 }
 
-/** A short note for the board that carries the sentence's point. */
-export function note(say: string): string {
-  return `- ${short(say.replace(/^There (?:is|are|was|were) /, '').replace(/^\p{L}+(?: \p{L}+)?, /u, (m) => (telegraph(m) ? m : '')), 52)}`
+const NOTE = 100
+/** A short note for the board that carries the sentence's point; null when only a broken piece would fit. */
+function shortNote(say: string): string | null {
+  const s = say.replace(LINK, '').replace(/^There (?:is|are|was|were) /, '').replace(/[.!]$/, '')
+  const whole = telegraph(dropArticle(s))
+  // "When the pressure is high, ..." belongs to the point, "In summer, ..." can go.
+  const text = whole.length <= NOTE && /^(?:when|if|because|since|after|before)\b/i.test(s) ? whole : tidy(telegraph(dropArticle(s.replace(INTRO, ''))), NOTE)
+  return text && `- ${capital(text)}`
 }
+export const note = (say: string): string => shortNote(say) ?? `- ${capital(gist(telegraph(dropArticle(say.replace(INTRO, ''))), 120))}`
+const glossNote = (p: Point) => `${capital(p.term ?? '')}: ${tidy(telegraph(p.gloss ?? ''), NOTE + 10 - (p.term ?? '').length) ?? gist(telegraph(p.gloss ?? ''), NOTE + 10 - (p.term ?? '').length)}`
 
 const OPENERS: Partial<Record<Kind, string[]>> = {
   example: ["Here's an example.", 'Let me make that concrete.'],
@@ -216,6 +274,19 @@ const OPENERS: Partial<Record<Kind, string[]>> = {
   number: ["Here's a number to remember."],
   fact: ['', '', "Now here's the next piece.", '', 'Notice this.'],
   define: ['', "Here's a term you need.", "Let's be clear about this word."],
+}
+
+const SPECIAL = new Set<Kind>(['steps', 'parts', 'dates'])
+/** What a board is about, from the kind of its first point. */
+const HEADING: Partial<Record<Kind, string>> = {
+  steps: 'Step by step',
+  cause: 'Why it happens',
+  parts: 'What belongs to it',
+  dates: 'When it happened',
+  example: 'Examples',
+  contrast: 'What is different',
+  number: 'Facts and numbers',
+  formula: 'As a formula',
 }
 
 interface Script {
@@ -241,6 +312,8 @@ class Writer {
   /** A term inside a sentence: lower case, unless the text always writes it with a capital (a name). */
   low(term: string): string {
     const t = dropArticle(term)
+    // "World War II" and "United States" are names, even where "world" and "united" are ordinary words.
+    if (/\s\p{Lu}/u.test(t)) return t
     const first = t.split(' ')[0]
     const small = first.toLowerCase()
     return this.common.has(small) || this.common.has(`${small}s`) ? small + t.slice(first.length) : t
@@ -262,16 +335,16 @@ class Writer {
     const c = (this.counts[p.kind] = (this.counts[p.kind] ?? 0) + 1)
     // Every kind of sentence gets its opening words only now and then, or it sounds like a machine.
     const opener = p.kind === 'fact' ? list[c % list.length] : c <= list.length ? list[c - 1] : ''
-    return opener && wordCount(p.say) <= 24 ? `${opener} ${p.say}` : p.say
+    const plain = capital(p.say.replace(/^(?:for example|for instance),\s+/i, '').replace(LINK, ''))
+    return opener && wordCount(p.say) <= 24 ? `${opener} ${plain}` : p.say
   }
 
-  private causeNote(p: Point): string {
-    if (p.kind !== 'cause' || !p.effect) return note(p.say)
+  private causeNote(p: Point): string | null {
     const both = `- ${p.cause} → ${p.effect}`
-    return both.length <= 56 ? both : note(p.effect)
+    return p.kind === 'cause' && p.effect && both.length <= NOTE ? both : shortNote(p.say)
   }
 
-  add(p: Point) {
+  add(p: Point, next?: Point) {
     const { page } = this
     const en = this.english
     const fig = `d${this.pages.length}`
@@ -279,8 +352,8 @@ class Writer {
     switch (p.kind) {
       case 'define': {
         const id = this.id()
-        page.lines.push([this.say(p), write(id, `${capital(p.term ?? '')}: ${gist(telegraph(p.gloss ?? ''), Math.max(26, 58 - (p.term ?? '').length))}`, 'blue')])
-        if (en) page.lines.push([`Keep that meaning of ${this.low(p.term ?? '')} in mind.`, point(id, 'underline')])
+        page.lines.push([this.say(p), write(id, glossNote(p), 'blue')])
+        if (en) page.lines.push([this.pages.length === 1 && page.used.length === 1 ? 'Keep this sentence in mind, everything else builds on it.' : `So that is what we mean by ${this.low(p.term ?? '')}.`, point(id, 'underline')])
         page.notes++
         return
       }
@@ -316,7 +389,8 @@ class Writer {
         return
       }
       case 'cause': {
-        if (!page.figure && p.cause && p.effect) {
+        // One drawing fits on a board: leave the space when the next point needs it more.
+        if (!page.figure && p.cause && p.effect && !(next && SPECIAL.has(next.kind))) {
           page.lines.push([this.say(p), draw(fig, causeEffect(p.cause, p.effect))])
           page.lines.push(['Follow the arrow: this one leads to that one.', point(`${fig}.leads`, 'circle')])
           page.figure = true
@@ -325,14 +399,19 @@ class Writer {
         break
       }
     }
+    const text = this.causeNote(p)
+    if (!text) {
+      // Better only said than written down in pieces.
+      page.lines.push([this.say(p)])
+      return
+    }
     const id = this.id()
-    page.lines.push([this.say(p), write(id, this.causeNote(p), p.kind === 'contrast' ? 'red' : p.kind === 'number' || p.kind === 'example' ? 'green' : 'black')])
+    page.lines.push([this.say(p), write(id, text, p.kind === 'contrast' ? 'red' : p.kind === 'number' || p.kind === 'example' ? 'green' : 'black')])
     page.notes++
-    if (p.kind === 'number') page.lines[page.lines.length - 1][1]!.color = 'green'
   }
 
   full(p: Point) {
-    const special = p.kind === 'steps' || p.kind === 'parts' || p.kind === 'dates'
+    const special = SPECIAL.has(p.kind)
     return this.page.notes >= 5 || this.page.lines.length >= 10 || (special && (this.page.figure || this.page.notes >= 4))
   }
 }
@@ -340,13 +419,17 @@ class Writer {
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const BLANK = '_____'
 
+/** Leaves out words that are no things, such as "active": a wrong answer must at least fit into the question. */
+const nouns = (terms: Phrase[], text: string): Phrase[] =>
+  terms.filter((t, i) => i < 100 && (/^\p{Lu}/u.test(t.text) || new RegExp(`\\b(?:the|an?|of|called)\\s+${escapeRe(t.text)}(?=[.,;:]|\\s(?:is|are|was|were|of|that|which|in|to|and|or|from|can|has|have|on|at|by|with)\\b)`, 'iu').test(text)))
+
 /** Terms that could stand in for the right answer: alike in shape, but not in the sentence itself. */
 function decoys(term: string, sentence: string, terms: Phrase[], random: () => number, count = 3): string[] {
   const own = new Set(keyStems(term))
   const near = new Set(keyStems(sentence))
   const plural = /s$/i.test(term)
   const name = /^\p{Lu}/u.test(term)
-  const fits = terms.filter((t) => t.text.toLowerCase() !== term.toLowerCase() && t.text.length > 2 && !t.stems.some((s) => own.has(s) || near.has(s)))
+  const fits = terms.filter((t) => t.text.toLowerCase() !== term.toLowerCase() && t.text.length > 2 && !/^\p{L}+(?:est|eeper|ier)$/u.test(t.text) && !t.stems.some((s) => own.has(s) || near.has(s)))
   const rank = (t: Phrase) =>
     (wordCount(t.text) === wordCount(term) ? 0 : 2) + (/s$/i.test(t.text) === plural ? 0 : 1) + (/^\p{Lu}/u.test(t.text) === name ? 0 : 2) + (t.count > 1 ? 0 : 1.5) - Math.min(1.5, t.count / 4)
   const best = fits.sort((a, b) => rank(a) - rank(b)).slice(0, count + 4)
@@ -359,7 +442,7 @@ function decoys(term: string, sentence: string, terms: Phrase[], random: () => n
 
 /** A fill-the-gap question with options, made from one sentence. Null when the sentence does not suit one. */
 export function gapQuestion(p: Point, terms: Phrase[], random: () => number): Check | null {
-  if (!p.say || wordCount(p.say) < 6 || PRONOUN.test(p.say) || p.say.includes('$')) return null
+  if (!p.say || wordCount(p.say) < 6 || leansBack(p.say) || p.say.includes('$')) return null
   const make = (right: string, wrong: string[], sentence: string): Check | null => {
     if (wrong.length < 2) return null
     const options = shuffled([right, ...wrong], random)
@@ -378,17 +461,43 @@ export function gapQuestion(p: Point, terms: Phrase[], random: () => number): Ch
   if (year && !/\d/.test(p.say.replace(year[0], ''))) {
     const y = Number(year[1])
     const steps = shuffled([-12, -7, 5, 9, 14, -21], random).slice(0, 3)
-    return make(year[1], steps.map((d) => String(y + d)), `${BLANK_IN(p.say, year[1])}`)
+    return make(year[1], steps.map((d) => String(y + d > new Date().getFullYear() ? y - d : y + d)).filter((x, i, all) => all.indexOf(x) === i), `${BLANK_IN(p.say, year[1])}`)
+  }
+  const amount = p.kind === 'number' ? /(?<![\p{L}\d.,])(\d[\d,]*(?:\.\d+)?)(?=\s?(?:%|\p{L}))/u.exec(p.say) : null
+  if (amount && (p.say.match(/\d[\d,.]*/g) ?? []).length === 1) {
+    const v = Number(amount[1].replace(/,/g, ''))
+    if (v >= 10) {
+      const nice = (x: number) => (Number.isInteger(v) ? Math.round(x).toLocaleString('en-US', { useGrouping: amount[1].includes(',') }) : x.toFixed(amount[1].split('.')[1].length))
+      const percent = /^\s?%|^\s?per/i.test(p.say.slice(amount.index + amount[1].length))
+      return make(amount[1], (percent ? [v / 2, v / 4, (100 + v) / 2] : [v / 2, v * 2, v * 5]).map(nice).filter((x) => x !== amount[1]), BLANK_IN(p.say, amount[1]))
+    }
   }
   const inside = terms
-    .slice(0, 20)
-    .map((t) => ({ t, m: new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(t.text)}(?![\\p{L}\\p{N}])`, 'iu').exec(p.say) }))
-    .filter((x) => x.m && x.m[0].length > 3)
+    .slice(0, 30)
+    .map((t) => ({ t, m: new RegExp(`(?<![\\p{L}\\p{N}-])${escapeRe(t.text)}(?![\\p{L}\\p{N}'’-])`, 'iu').exec(p.say) }))
+    .filter((x) => x.m && x.m[0].length > 3 && fairGap(p.say, x.m[0], x.m.index))
   // Ask for the last key term of the sentence: the start already says what it is about.
   const pick = inside.sort((a, b) => (b.m?.index ?? 0) - (a.m?.index ?? 0))[0]
   if (!pick?.m) return null
   const right = pick.m[0]
-  return make(right, decoys(right, p.say, terms, random), BLANK_IN(p.say, right))
+  const named = isName(right)
+  return make(right, decoys(right, p.say, terms, random).filter((w) => isName(w) === named), BLANK_IN(p.say, right))
+}
+
+const isName = (w: string) => w.split(' ').every((x) => /^(?:\p{Lu}|\d|of$|the$)/u.test(x))
+/**
+ * A gap is fair when only one word can fill it: a name, or a word that the sentence introduces ("is called ...").
+ * "The mountain throws out _____" would be right with lava as well as with magma.
+ */
+function fairGap(say: string, right: string, at: number): boolean {
+  const before = say.slice(0, at).trimEnd()
+  const after = say.slice(at + right.length).trimStart()
+  const rest = new Set(keyStems(`${before} ${after}`))
+  if (keyStems(right).some((s) => rest.has(s))) return false
+  // One item of a list could be swapped for many others.
+  if (/(?:,|\band|\bor|\binclud\p{L}+)$/iu.test(before) || inList(after, 0)) return false
+  if (isName(right) && at > 0) return !/\p{Lu}[\p{L}.]*$/u.test(before) && !/^(?:\p{Lu}|['’-]|\d)/u.test(after)
+  return /\b(?:called|known as|named|termed|referred to as)(?:\s+(?:the|an?))?$/i.test(before)
 }
 const BLANK_IN = (s: string, w: string) => `Fill the gap: ${capital(s.replace(/^(?:Therefore|However|Thus|Hence|Also|Then|So),?\s+/i, '')).replace(w, BLANK)}`
 
@@ -403,14 +512,32 @@ function buildQuiz(points: Point[], terms: Phrase[], avoid: Set<string>, seed: s
     const options = shuffled(steps.items.filter((_, j) => j !== i).slice(0, 4), random)
     questions.push({ question: `What comes right after "${steps.items[i]}"?`, options, answer: options.indexOf(steps.items[i + 1]), explanation: `The order is: ${steps.items.join(', then ')}.` })
   }
+  const causes = points.filter((p, i) => p.kind === 'cause' && p.cause && p.effect && !leansBack(p.say) && !leansBack(p.effect) && points.findIndex((q) => q.effect === p.effect) === i)
+  if (causes.length >= 3) {
+    const right = causes[0].effect!
+    const options = shuffled(causes.slice(0, 4).map((c) => c.effect!), random)
+    questions.push({ question: `What does this lead to: ${causes[0].cause}?`, options, answer: options.indexOf(right), explanation: causes[0].say })
+  }
+  // New questions first; the ones from the boards come back when there are too few.
+  for (const again of [false, true])
   for (const p of ranked) {
-    if (questions.length >= 5) break
+    if (questions.length >= (again ? 3 : 5)) break
     const q = gapQuestion(p, terms, random)
-    if (!q || avoid.has(q.ask) || answers.has(q.options[q.answer].toLowerCase())) continue
+    if (!q || (!again && avoid.has(q.ask)) || answers.has(q.options[q.answer].toLowerCase())) continue
     answers.add(q.options[q.answer].toLowerCase())
     questions.push({ question: q.ask, options: q.options, answer: q.answer, explanation: p.say })
   }
-  const summary = ranked.slice(0, 5).sort((a, b) => a.order - b.order).map((p) => p.say)
+  for (const p of points.filter((x) => x.kind === 'parts' && x.items && x.term)) {
+    if (questions.length >= 3) break
+    const items = p.items!
+    const own = new Set(items.flatMap((x) => keyStems(x)))
+    const wrong = shuffled(terms.filter((t) => t.count > 1 && !t.stems.some((x) => own.has(x)) && !keyStems(p.term!).some((x) => t.stems.includes(x))), random).slice(0, 3)
+    if (wrong.length < 2) continue
+    const right = capital(items[Math.floor(random() * items.length)])
+    const options = shuffled([right, ...wrong.map((t) => capital(t.text))], random)
+    questions.push({ question: `Which one did we list under: ${p.term}?`, options, answer: options.indexOf(right), explanation: `The list was: ${items.join(', ')}.` })
+  }
+  const summary = ranked.filter((p) => !leansBack(p.say)).slice(0, 5).sort((a, b) => a.order - b.order).map((p) => capital(p.say.replace(LINK, '')))
   return { questions, summary }
 }
 
@@ -419,9 +546,20 @@ export function buildLesson(topic: string, sections: Section[], language: string
   const text = sections.map(sectionText).join('\n')
   const english = language === 'en'
   const terms = keyPhrases(text, language, topic)
-  const wider = context === sections ? terms : [...terms, ...keyPhrases(context.map(sectionText).join('\n'), language).slice(0, 40)]
+  const whole = context === sections ? text : context.map(sectionText).join('\n')
+  const wider = nouns(context === sections ? terms : [...terms, ...keyPhrases(whole, language).slice(0, 60)], whole)
   const points = findPoints(sections, terms, language, topic)
   if (!points.length) return null
+  const own = keyStems(dropArticle(topic.replace(/\s\(\d+\)$/, '').split(':').pop() ?? topic), language)
+  if (english && context !== sections && !points.some((p) => p.kind === 'define' && own.every((s) => keyStems(p.term ?? '', language).includes(s)))) {
+    // This part does not say what its topic is, but another part of the material may.
+    for (const s of context.flatMap((c) => c.blocks).flatMap((b) => (b.kind === 'para' ? sentences(b.text) : []))) {
+      const what = definition(s, new Set(own), language)
+      if (!what) continue
+      points.unshift({ ...what, order: -1, section: 0, score: 6 })
+      break
+    }
+  }
   const name = topic.replace(/\s\(\d+\)$/, '')
   const plain = dropArticle(name.split(':').pop()?.trim() || name)
 
@@ -432,22 +570,38 @@ export function buildLesson(topic: string, sections: Section[], language: string
     points.find((p) => p.kind === 'steps') ??
     points.find((p) => p.say && !PRONOUN.test(p.say) && p.score > 1) ??
     points[0]
-  const chosen = points
-    .filter((p) => p !== main && p.score > 0.6)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, max)
-    .sort((a, b) => a.order - b.order)
+  const chosen: Point[] = []
+  const named = (p: Point) => keyStems(p.term ?? '', language).join(' ')
+  const explained = new Set([named(main)])
+  for (const p of points.filter((x) => x !== main && x.score > 0.6).sort((a, b) => b.score - a.score)) {
+    if (chosen.length >= max) break
+    // One definition for each word is enough.
+    if (p.kind === 'define' && explained.has(named(p))) continue
+    if (p.kind === 'define') explained.add(named(p))
+    chosen.push(p)
+  }
+  chosen.sort((a, b) => a.order - b.order)
+  if (english) {
+    // "These volcanoes ..." makes no sense when the sentence before it was left out.
+    for (let i = 0; i < chosen.length; i++) {
+      const p = chosen[i]
+      if (!p.say) continue
+      const before = (i ? chosen[i - 1] : main).order === p.order - 1
+      if (!before && leansBack(p.say.replace(LINK, ''))) chosen.splice(i--, 1)
+      else if (!before && LINK.test(p.say)) chosen[i] = { ...p, say: capital(p.say.replace(LINK, '')) }
+    }
+  }
 
   const w = new Writer(english, text)
   // Board 1: the idea, and a map of the words that matter.
-  w.open(name, english ? `Our topic today: ${/^\p{Lu}\p{Ll}/u.test(plain) && !/\s\p{Lu}/u.test(plain) ? plain[0].toLowerCase() + plain.slice(1) : plain}. Let's start with the big picture.` : `${name}.`)
-  if (main.say || main.kind === 'steps') w.add(main)
+  w.open(name, english ? `Our topic today: ${w.low(plain)}. ${main.kind === 'define' ? "First of all, what do we mean by that?" : "Let's start with the big picture."}` : `${name}.`)
+  if (main.say || main.kind === 'steps') w.add(main, chosen[0])
   const candidates = terms.filter((t) => t.text.length <= 30 && !t.stems.every((s) => topicStems.has(s)) && t.count >= (terms[0]?.count > 3 ? 2 : 1)).slice(0, 8)
   // A map of bare words teaches nothing: every word needs a sentence to go with it.
   const about = new Map<Phrase, Point>()
   if (chosen.length > 4)
     for (const t of candidates) {
-      const p = chosen.find((x) => x.kind === 'fact' && !PRONOUN.test(x.say) && wordCount(x.say) <= 22 && ![...about.values()].includes(x) && t.stems.every((s) => keyStems(x.say, language).includes(s)))
+      const p = chosen.find((x) => x.kind === 'fact' && !leansBack(x.say) && wordCount(x.say) <= 22 && ![...about.values()].includes(x) && t.stems.every((s) => keyStems(x.say, language).includes(s)))
       if (p) about.set(t, p)
     }
   const bare = candidates.filter((t) => !about.has(t)).slice(0, english ? 0 : 4)
@@ -478,15 +632,14 @@ export function buildLesson(topic: string, sections: Section[], language: string
     const s = sections[p.section ?? 0]
     const moved = s !== where && where !== null && w.page.notes + (w.page.figure ? 2 : 0) >= 3
     if (fresh || w.full(p) || moved) {
-      const lead = p.term ?? wider.find((t) => t.stems.every((x) => keyStems(p.say, language).includes(x)))?.text
       const own = clean(s.title).replace(/^\d+(\.\d+)*\s+/, '')
-      const taken = w.pages.some((x) => x.title === own)
-      const heading = own && !taken && own !== name ? own : lead && !w.pages.some((x) => x.title === capital(lead)) ? capital(dropArticle(lead)) : `${plain}, part ${w.pages.length + 1}`
+      const options = [own !== name ? own : '', ...(english ? [p.kind === 'define' ? `What ${w.low(p.term ?? '')} means` : '', HEADING[p.kind] ?? '', `More about ${w.low(plain)}`, 'What else to know', 'A closer look'] : [])]
+      const heading = options.find((o) => o && !w.pages.some((x) => x.title === o)) ?? `${plain}, part ${w.pages.length + 1}`
       w.open(heading, english ? links[(w.pages.length - 1) % links.length] : `${heading}.`)
       fresh = false
     }
     where = s
-    w.add(p)
+    w.add(p, chosen[i + 1])
     // Now and then go back to a note and mark it, the way a teacher does.
     const last = w.page.lines[w.page.lines.length - 1][1]
     if (english && last?.type === 'write' && i % 3 === 1) {
@@ -513,12 +666,11 @@ export function buildLesson(topic: string, sections: Section[], language: string
   })
 
   // Last board: say the main points again.
-  const top = [main, ...chosen].filter((p) => p.say).sort((a, b) => b.score - a.score).slice(0, 4).sort((a, b) => a.order - b.order)
+  const top = [main, ...chosen].filter((p) => p.say && (!english || !leansBack(p.say))).sort((a, b) => b.score - a.score).slice(0, 4).sort((a, b) => a.order - b.order)
   if (top.length >= 2 && pages.length > 1) {
     const lines: Line[] = [[english ? "Let's look back at what you learned." : name, title(english ? 'What to remember' : name)]]
     top.forEach((p, i) => {
-      const about = p.kind === 'define' ? `what ${w.low(p.term ?? '')} means` : ''
-      lines.push([english ? (about ? `You now know ${about}.` : p.say) : p.say, write(`r${i + 1}`, p.kind === 'define' ? `- ${capital(p.term ?? '')}: ${gist(telegraph(p.gloss ?? ''), 30)}` : note(p.say))])
+      lines.push([capital(p.say.replace(LINK, '')), write(`r${i + 1}`, p.kind === 'define' ? `- ${glossNote(p)}` : note(p.say))])
     })
     if (english) lines.push(['If you can explain these in your own words, you have got it. Well done!', point('r1', 'tick', 'green')])
     pages.push(board(english ? 'What to remember' : name, lines))
