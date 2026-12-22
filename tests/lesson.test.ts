@@ -113,8 +113,8 @@ test('plans ready-made and maths courses without the internet', async () => {
 test('every planned topic of a course can be taught', async () => {
   const p = await plan({ sources: [textSource(NOTES)] }, true, () => {})
   const course: Course = { id: '1', ...p, topics: {} as Record<string, TopicProgress>, createdAt: 0, updatedAt: 0 }
-  for (const t of p.outline.topics) checkLesson((await writeLesson(course, t.title, true, () => {})).lesson, t.title)
-  checkLesson((await writeLesson(course, 'shield volcano', true, () => {})).lesson, 'own topic')
+  for (const t of p.outline.topics) checkLesson((await writeLesson(course, t.title, { simple: true, beginner: true }, () => {})).lesson, t.title)
+  checkLesson((await writeLesson(course, 'shield volcano', { simple: true, beginner: true }, () => {})).lesson, 'own topic')
 })
 
 test('splits sentences without tripping over abbreviations', () => {

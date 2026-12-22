@@ -8,6 +8,7 @@ import { findSections, planTopics, readMaterial, type Section } from './doc'
 import { buildLesson } from './lesson'
 import { looksLikeMaths, solve } from './solver'
 import { sentences } from './text'
+import { withWarmUp } from './warmup'
 import { articleSource, findArticle, lookUp, readLink } from './wiki'
 
 /** The built-in teacher: plans courses, writes lessons and answers questions with plain code, without any AI. */
@@ -72,21 +73,28 @@ const TOO_LITTLE = 'There is too little text in this to teach from. Add some mor
 const cannotSolve = (problem: string) =>
   `I can see that "${problem}" is a maths problem, but the built-in teacher cannot work out this kind yet. It can do sums, fractions, equations, inequalities, two equations with x and y, derivatives, integrals and graphs. Try writing it another way, or use an AI teacher.`
 
+/** The course for a topic that needs neither AI nor the internet: a ready-made one or a worked maths problem. */
+export async function instantPlan(given: Material): Promise<Plan | null> {
+  const only = given.sources.length === 1 ? given.sources[0] : null
+  if (only?.kind !== 'topic') return null
+  const ready = matchReady(only.name)
+  if (ready) return readyPlan(ready.id)
+  const solved = solve(only.name)
+  return (
+    solved && {
+      title: solved.title,
+      material: given,
+      outline: { title: solved.title, summary: 'Worked out step by step.', topics: [{ title: only.name, description: solved.quiz?.summary[0] ?? '' }] },
+    }
+  )
+}
+
 /** Turns what the learner gave into a course. */
 export async function plan(given: Material, simple: boolean, onStatus: Status): Promise<Plan> {
+  const instant = await instantPlan(given)
+  if (instant) return instant
   const only = given.sources.length === 1 ? given.sources[0] : null
-  if (only?.kind === 'topic') {
-    const ready = matchReady(only.name)
-    if (ready) return readyPlan(ready.id)
-    const solved = solve(only.name)
-    if (solved)
-      return {
-        title: solved.title,
-        material: given,
-        outline: { title: solved.title, summary: 'Worked out step by step.', topics: [{ title: only.name, description: solved.quiz?.summary[0] ?? '' }] },
-      }
-    if (looksLikeMaths(only.name)) throw new Error(cannotSolve(only.name))
-  }
+  if (only?.kind === 'topic' && looksLikeMaths(only.name)) throw new Error(cannotSolve(only.name))
   const linked = await readLinks(given, onStatus, true)
   const sources: Source[] = []
   for (const s of (await readPdfText(linked, onStatus)).sources) {
@@ -109,21 +117,26 @@ export async function plan(given: Material, simple: boolean, onStatus: Status): 
 export interface Written {
   lesson: Lesson
   by: 'ready' | 'builtin'
+  /** Boards with more detail, for later. */
+  more?: Page[]
 }
 
-/** A ready-made lesson at the learner's level: the details are left out for beginners. */
-const atLevel = (t: ReadyTopic, simple: boolean): Lesson => (simple || !t.deeper ? t.lesson : { ...t.lesson, pages: [...t.lesson.pages, ...t.deeper] })
+/** A ready-made lesson at the learner's level: beginners get the details when they ask for more. */
+const atLevel = (t: ReadyTopic, beginner: boolean): Written =>
+  beginner || !t.deeper
+    ? { lesson: t.lesson, by: 'ready', more: t.deeper }
+    : { lesson: { ...t.lesson, pages: [...t.lesson.pages, ...t.deeper] }, by: 'ready' }
 
 /** Lessons that need nothing but this app: ready-made ones and worked maths problems. */
-export async function instantLesson(course: Pick<Course, 'readyId'>, topic: string, simple = true): Promise<Written | null> {
+export async function instantLesson(course: Pick<Course, 'readyId'>, topic: string, beginner = true): Promise<Written | null> {
   const own = (await readyCourse(course.readyId)?.load())?.find((t) => t.title === topic)
-  if (own) return { lesson: atLevel(own, simple), by: 'ready' }
+  if (own) return atLevel(own, beginner)
   const solved = solve(topic)
-  return solved && { lesson: solved, by: 'builtin' }
+  return solved && { lesson: beginner ? withWarmUp(solved, topic) : solved, by: 'builtin' }
 }
 
-export async function writeLesson(course: Course, topic: string, simple: boolean, onStatus: Status): Promise<Written> {
-  const instant = await instantLesson(course, topic, simple)
+export async function writeLesson(course: Course, topic: string, { simple, beginner }: { simple: boolean; beginner: boolean }, onStatus: Status): Promise<Written> {
+  const instant = await instantLesson(course, topic, beginner)
   if (instant) return instant
   const doc = readMaterial(await readPdfText(course.material, onStatus))
   const planned = planTopics(doc).find((t) => t.title === topic)?.sections
@@ -135,7 +148,7 @@ export async function writeLesson(course: Course, topic: string, simple: boolean
   if (found) return found
   if (planned) throw new Error(TOO_LITTLE)
   const ready = matchReady(topic)
-  if (ready) return { lesson: atLevel(pickTopic(await ready.load(), topic), simple), by: 'ready' }
+  if (ready) return atLevel(pickTopic(await ready.load(), topic), beginner)
   if (looksLikeMaths(topic)) throw new Error(cannotSolve(topic))
   onStatus(`Looking up "${topic}" on Wikipedia...`)
   const article = readMaterial({ sources: [articleSource(await findArticle(topic, simple))] })

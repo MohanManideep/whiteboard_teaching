@@ -28,14 +28,17 @@ function formatSize(bytes: number): string {
 
 const ICON: Record<Source['kind'], string> = { pdf: 'PDF', text: 'TXT', link: 'WEB', topic: 'TOPIC' }
 
-const TOPIC_IDEAS = ['Volcanoes', 'Black holes', 'The human heart', 'Solve x^2 - 5x + 6 = 0', 'Derivative of x^2 sin(x)', 'World War II']
+const TOPIC_IDEAS = ['Black holes', 'Solve x^2 - 5x + 6 = 0', '2x + y = 7, x - y = 2', 'Derivative of x^2 sin(x)', 'Tectonic plates', 'World War I']
 
 export function Upload({ sources, ai, busy, onChange, onStart, onError }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const [tab, setTab] = useState<Tab>('topic')
   const [dragging, setDragging] = useState(false)
   const [reading, setReading] = useState(false)
-  const [value, setValue] = useState('')
+  /** Each tab keeps what was typed in it. */
+  const [typed, setTyped] = useState<Partial<Record<Tab, string>>>({})
+  const value = typed[tab] ?? ''
+  const setValue = (v: string) => setTyped((all) => ({ ...all, [tab]: v }))
 
   const add = (more: Source[]) => onChange([...sources, ...more])
 
@@ -110,10 +113,7 @@ export function Upload({ sources, ai, busy, onChange, onStart, onError }: Props)
             role="tab"
             aria-selected={tab === t.id}
             className={tab === t.id ? 'tab active' : 'tab'}
-            onClick={() => {
-              setTab(t.id)
-              setValue('')
-            }}
+            onClick={() => setTab(t.id)}
           >
             {t.label}
           </button>

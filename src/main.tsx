@@ -10,7 +10,17 @@ import App from './App.tsx'
 
 // Keeps the app working without internet once it has been opened.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}))
+  window.addEventListener('load', async () => {
+    try {
+      await navigator.serviceWorker.register('./sw.js')
+      const { active } = await navigator.serviceWorker.ready
+      // The PDF reader comes later, so it never slows the first visit down; not at all when the learner saves data.
+      const saving = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData
+      if (!saving) setTimeout(() => active?.postMessage('store-the-rest'), 4000)
+    } catch {
+      // Without it the app simply needs the internet.
+    }
+  })
 }
 
 createRoot(document.getElementById('root')!).render(

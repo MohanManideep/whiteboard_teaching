@@ -1,6 +1,6 @@
 :root {
   --ink: #1f2937;
-  --muted: #6b7280;
+  --muted: #5b6270;
   --line: #e5e7eb;
   --bg: #f4f5f7;
   --card: #ffffff;
@@ -199,6 +199,8 @@ button.link.danger { color: var(--marker-red); }
 .icon-btn.listening { color: var(--marker-red); animation: wb-pulse 1s ease-in-out infinite; }
 @keyframes wb-pulse { 50% { background: #fee2e2; } }
 
+/* Questions and notes lie over the board, so it keeps its size while they come and go. */
+.wb-area { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .wb-stage { flex: 1; min-height: 0; position: relative; display: grid; place-items: center; }
 .wb-frame {
   position: relative; box-sizing: content-box; border-radius: 9px;
@@ -296,14 +298,21 @@ button.link.danger { color: var(--marker-red); }
 .wb-end-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 
 .wb-captions {
-  margin: 0 12px 2px; padding: 6px 14px; min-height: 4.3em; display: grid; place-items: center; text-align: center;
+  margin: 0 12px 2px; padding: 6px 14px; height: 4.3em; overflow-y: auto; flex: none; display: grid; place-items: center; text-align: center;
   background: rgba(15, 23, 42, 0.86); color: #fff; border-radius: 10px; font-size: 0.98rem; line-height: 1.35;
 }
-.wb-note-line { margin: 2px 14px 0; font-size: 0.82rem; color: #92400e; text-align: center; }
-.wb-sheet {
-  margin: 0 12px 2px; padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px;
-  display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+.wb-note-line {
+  position: absolute; left: 12px; right: 12px; top: 10px; z-index: 7; margin: 0 auto; max-width: 640px; padding: 8px 14px; border-radius: 10px;
+  background: #fffbeb; border: 1px solid #fde68a; color: #78350f; font-size: 0.82rem; text-align: center; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
 }
+.wb-sheet {
+  position: absolute; left: 12px; right: 12px; bottom: 4px; z-index: 6; max-height: calc(100% - 8px); overflow-y: auto;
+  padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px;
+  display: flex; flex-direction: column; gap: 8px; box-shadow: 0 -4px 28px rgba(15, 23, 42, 0.22); animation: wb-rise 0.25s ease-out;
+}
+@keyframes wb-rise { from { transform: translateY(24px); opacity: 0; } }
+.wb-sheet-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.wb-sheet-head .link { flex: none; align-self: flex-start; }
 .wb-sheet p { margin: 0; }
 .wb-sheet-row { display: flex; gap: 6px; align-items: center; }
 .wb-sheet-row input { flex: 1; min-width: 0; }
@@ -342,6 +351,7 @@ button.link.danger { color: var(--marker-red); }
   .wb-stage { margin: 6px 16px 0; }
   .wb-controls, .wb-track { max-width: 980px; width: 100%; margin: 0 auto; }
   .wb-captions, .wb-sheet { max-width: 900px; width: calc(100% - 24px); margin-left: auto; margin-right: auto; }
+  .wb-sheet { width: auto; }
 }
 
 @media print {
@@ -357,6 +367,7 @@ button.link.danger { color: var(--marker-red); }
   .scribble, .icon-btn.listening { animation: none; }
   .wb-eraser { display: none; }
   .wb-surface.erasing .wb-board { animation-duration: 0.2s; }
+  .wb-sheet { animation: none; }
 }
 
 /* Home: ready-made lessons and the choice of teacher */
@@ -381,4 +392,27 @@ button.link.danger { color: var(--marker-red); }
 /* Quick checks */
 .wb-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
 .wb-options .option { padding: 10px 14px; min-height: 44px; }
+.loader-actions { display: flex; flex-direction: column; gap: 8px; align-items: center; margin-top: 16px; }
+.loader-actions .link { padding: 8px 14px; }
+.backup .hint { margin: 0 0 12px; }
+
+/* A phone on its side: every line counts, so the head and the track shrink and the words lie over the board. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .player { position: relative; }
+  .player-head { padding: 0 10px 0 2px; }
+  .player-head .icon-btn { height: 34px; }
+  .player-title { flex-direction: row; gap: 10px; align-items: baseline; }
+  .wb-track { padding-top: 0; }
+  .wb-controls { padding-top: 0; padding-bottom: calc(2px + env(safe-area-inset-bottom)); }
+  .wb-controls .icon-btn { width: 40px; height: 40px; }
+  .wb-captions { position: absolute; left: 12px; right: 12px; bottom: 62px; z-index: 4; margin: 0 auto; height: auto; max-height: 3.4em; padding: 4px 12px; font-size: 0.88rem; }
+  .wb-captions:empty { display: none; }
+  .wb-options { grid-template-columns: 1fr 1fr; }
+  .wb-end { padding: 10px 14px; width: min(620px, 94%); }
+  .wb-end p { margin: 2px 0 8px; }
+}
+@media (max-width: 360px) {
+  .wb-controls .icon-btn { width: 38px; }
+  .wb-controls .icon-btn.play { width: 48px; height: 48px; margin: 0; }
+}
 .ask button.primary { white-space: nowrap; }

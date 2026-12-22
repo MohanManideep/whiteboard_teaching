@@ -42,6 +42,15 @@ const topics: ReadyTopic[] = [
           ['And the root of sixty-four is eight. The ladder reaches eight metres high.', formula('c', 'h = 8', 'green')],
           ['Know two sides, and you can always find the third.', point('c', 'circle', 'green')],
         ], ['The short sides are 5 and 12. How long is the hypotenuse?', '13', ['17', '7', '169'], 'Twenty-five plus one hundred forty-four is one hundred sixty-nine, and its root is thirteen.']),
+        board('Common mistakes', [
+          ['Let me show you the mistakes that cost the most points in exams.', title('Common mistakes')],
+          ['First: using it without a right angle. No square corner, no Pythagoras.', write('m1', '- Only with a right angle', 'red')],
+          ['Second: taking the wrong side as c. It is always the one across from the right angle.', write('m2', '- c is across from the right angle', 'red')],
+          ['Third: adding first and squaring later. That gives something else.', formula('m3', '3^2 + 4^2 = 25 \\quad \\text{but} \\quad (3+4)^2 = 49', 'black')],
+          ['And last: forgetting the root at the end. Twenty-five is the square, five is the side.', write('m4', '- Do not forget the root', 'red')],
+          ['A quick test: c must be longer than each short side, but shorter than both together.', write('t', '- Test: c is longest, but less than a + b', 'green')],
+          ['That test takes two seconds, and it catches almost every slip.', point('t', 'circle', 'green')],
+        ], ['The short sides are 5 and 12. How long is the hypotenuse?', '13', ['17', '169', '7'], 'Twenty-five plus one hundred forty-four is one hundred sixty-nine, and its root is thirteen.']),
       ],
       ['In a right triangle, $a^2 + b^2 = c^2$.', 'c is the hypotenuse, the longest side, across from the right angle.', 'It works only when there is a right angle.', 'If you know two sides, you can find the third.'],
       [
@@ -51,6 +60,32 @@ const topics: ReadyTopic[] = [
         ['Which three sides make a right triangle?', '5, 12, 13', ['4, 5, 6', '2, 3, 4', '6, 7, 8'], 'Twenty-five plus one hundred forty-four is one hundred sixty-nine, which is thirteen squared.'],
       ],
     ),
+    deeper: [
+      board('Going deeper: the distance between two points', [
+        ['This theorem hides in every map and every computer game. Here is how.', title('Distance between two points')],
+        ['Take two points. One at one, two. The other at four, six.', write('n1', '- From (1, 2) to (4, 6)')],
+        ['Going across, that is three steps. Going up, it is four.', formula('a', '4 - 1 = 3, \\quad 6 - 2 = 4', 'black')],
+        ['Across and up meet at a right angle. So the straight way is the hypotenuse.', formula('b', 'd = \\sqrt{3^2 + 4^2} = 5', 'green')],
+        ['In general, it looks like this.', formula('f', 'd = \\sqrt{(x_2 - x_1)^2 + (y_2 - y_1)^2}')],
+        ['It looks long, but it is only Pythagoras in disguise.', point('f', 'circle')],
+      ], ['How far is it from (0, 0) to (6, 8)?', '10', ['14', '7', '100'], 'Thirty-six plus sixty-four is one hundred, and its root is ten.']),
+      board('Going deeper: is it a right angle?', [
+        ['It also works backwards, and builders use this every day.', title('Testing a corner')],
+        ['If the three sides fit the formula, the corner must be a right angle.', write('n1', '- Fits the formula: right angle', 'green')],
+        ['Take a rope with sides three, four and five.', formula('a', '9 + 16 = 25', 'green')],
+        ['It fits, so the corner is perfectly square.', point('a', 'tick', 'green')],
+        ['With four, five and six it does not fit. Sixteen and twenty-five is forty-one, not thirty-six.', formula('b', '16 + 25 = 41 \\ne 36', 'red')],
+        ['The two short sides give more than c squared, so this corner is smaller than a right angle.', write('n2', '- a² + b² larger: a sharp angle')],
+        ['Whole numbers that fit are called Pythagorean triples: three four five, five twelve thirteen, eight fifteen seventeen.', write('n3', '- 3 4 5, 5 12 13, 8 15 17', 'blue')],
+      ]),
+    ],
+    answers: [
+      [['why is it true', 'why does it work', 'why does the pythagorean theorem work', 'prove it', 'what is the proof'], ['Put four copies of the triangle into a big square. The hole in the middle is a tilted square with area c squared.', 'Slide the same four triangles together, and the empty space becomes two squares: a squared and b squared.', 'Same box, same triangles, so the empty space is the same. That is why a squared plus b squared equals c squared.']],
+      [['does it work for all triangles', 'does it work for every triangle', 'does it work without a right angle'], ['No, it works only for triangles with a right angle.', 'If the angle is smaller, a squared plus b squared is more than c squared. If it is larger, it is less.']],
+      [['give me an example', 'another example', 'example please'], ['A television is eighty centimetres wide and sixty centimetres high. How long is the diagonal?', 'Eighty squared is 6400 and sixty squared is 3600. Together that is 10000.', 'The root of 10000 is one hundred, so the diagonal is one hundred centimetres.']],
+      [['where do we use it in real life', 'what is it used for', 'why do we need it'], ['Builders use it to check that a corner is square, and phones use it to measure distances on a map.', 'Whenever you know two sides of a right triangle, it gives you the third.']],
+      [['who was Pythagoras', 'who invented the theorem'], ['Pythagoras was a Greek thinker who lived about 2500 years ago.', 'But the rule is older: clay tablets show that people in Babylon knew it more than a thousand years before him.']],
+    ],
   },
 ]
 export default topics

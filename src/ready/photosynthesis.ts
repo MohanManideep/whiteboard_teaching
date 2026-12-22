@@ -40,6 +40,14 @@ const topics: ReadyTopic[] = [
           ['Or it may be too cold, or too hot, because the helpers inside, the enzymes, like it warm.', write('n3', '- Needs the right warmth', 'red')],
           ['The thing in shortest supply sets the speed. We call it the limiting factor. Farmers use this in their greenhouses.', point('n1', 'arrow')],
         ]),
+        board('Common mistakes', [
+          ['Let us clear up three things that many people get wrong.', title('Common mistakes')],
+          ['First: plants eat soil. No, they take only water and a few minerals from it. The food they make themselves.', write('m1', '- Soil gives water and minerals, not food', 'red')],
+          ['Second: plants only make oxygen. No, they breathe, too, day and night, and that uses oxygen.', write('m2', '- Plants breathe too, day and night', 'red')],
+          ['In sunlight they make far more oxygen than they use. That is why there is some left for us.', write('m3', '- In light: much more made than used', 'green')],
+          ['And third: only trees matter. In fact, about half of the oxygen comes from tiny living things in the sea.', write('m4', '- About half comes from the sea', 'blue')],
+          ['So thank a plant, and thank the ocean as well.', point('m4', 'circle')],
+        ], ['What does a plant do at night?', 'It breathes and uses oxygen', ['It makes sugar faster', 'Nothing at all', 'It makes oxygen'], 'Without light there is no photosynthesis, but the cells still need energy, so they breathe.']),
       ],
       ['Photosynthesis turns carbon dioxide and water into sugar and oxygen, using light.', 'It happens in the chloroplasts, where chlorophyll catches the light.', 'Sugar stores the energy of sunlight.', 'The factor in shortest supply sets the speed.'],
       [
@@ -49,6 +57,26 @@ const topics: ReadyTopic[] = [
         ['There is plenty of light, but the speed no longer rises. What is the best explanation?', 'Something else, like carbon dioxide, is now in short supply', ['The plant is full of light', 'Light destroys sugar', 'The roots have stopped growing'], 'The scarcest ingredient sets the speed.'],
       ],
     ),
+    deeper: [
+      board('Going deeper: read the experiment', [
+        ['How do we know all this? Let us read a real kind of experiment, like in an exam.', title('Read the experiment')],
+        ['A water plant stands under a lamp, and we count the oxygen bubbles for one minute.', write('n1', '- Count bubbles for 1 minute')],
+        ['With the lamp at forty centimetres: ten bubbles.', write('a', '- Lamp at 40 cm: 10', 'black')],
+        ['At twenty centimetres: thirty bubbles. More light, more photosynthesis.', write('b', '- Lamp at 20 cm: 30', 'green')],
+        ['At ten centimetres: thirty-two. Hardly more, although the light is much stronger.', write('c', '- Lamp at 10 cm: 32', 'red')],
+        ['So light is no longer the limit. Something else is, probably carbon dioxide.', point('c', 'circle')],
+        ['How could you test that? Change only the carbon dioxide, and keep the lamp where it is. One change at a time!', write('n2', '- Change one thing at a time', 'blue')],
+      ], ['Why must we keep the water temperature the same in this experiment?', 'So only the light changes', ['Plants like it warm', 'Bubbles need cold water', 'It makes the lamp brighter'], 'If two things change at once, you cannot know which one made the difference.']),
+    ],
+    answers: [
+      [['why are leaves green', 'why are plants green', 'why is grass green'], ['Leaves hold a green pigment called chlorophyll. It takes in red and blue light and reflects much of the green.', 'The green light that is not used reaches your eyes, so the leaf looks green.']],
+      [['why do leaves change colour in autumn', 'why do leaves turn yellow or red'], ['In autumn, many trees break down their chlorophyll, and the green disappears.', 'Then you see the yellow and orange pigments that were there all along. Some trees also make new red ones.']],
+      [['what happens at night', 'does photosynthesis happen at night', 'what do plants do in the dark'], ['Without light, photosynthesis stops.', 'But the plant still breathes: it uses some of its sugar and a little oxygen to stay alive.']],
+      [['where does the oxygen come from', 'where does oxygen come from'], ['The oxygen comes from water. The leaf splits water to get electrons, and the oxygen is left over.', 'It leaves through tiny holes in the leaf, called stomata.']],
+      [['why does this work', 'why do plants need light', 'why is light needed'], ['Water and carbon dioxide do not turn into sugar by themselves. It takes energy to put them together.', 'Sunlight brings that energy, and the sugar stores it.']],
+      [['why is photosynthesis important', 'what would happen without photosynthesis'], ['Almost all food on Earth starts with photosynthesis: you eat plants, or animals that ate plants.', 'It also made nearly all the oxygen in the air. Without it, there would be no life as we know it.']],
+      [['what is the equation', 'what is the formula of photosynthesis'], ['Six carbon dioxide and six water, with light, give one glucose and six oxygen.']],
+    ],
   },
   {
     title: 'The two stages inside',
@@ -90,6 +118,23 @@ const topics: ReadyTopic[] = [
         ['What happens to the Calvin cycle after a long time in the dark?', 'It stops, because ATP and NADPH run out', ['It speeds up', 'It makes oxygen instead', 'Nothing changes'], 'It does not use light itself, but it needs the batteries that light charges.'],
       ],
     ),
+    deeper: [
+      board('Going deeper: rubisco’s mistake', [
+        ['Even nature is not perfect. Rubisco, our important enzyme, makes a mistake quite often.', title('A costly mistake')],
+        ['Instead of carbon dioxide, it sometimes grabs oxygen.', write('n1', '- Rubisco sometimes grabs O₂', 'red')],
+        ['The plant must repair that, and it costs energy. We call it photorespiration.', write('n2', '- Repair costs energy')],
+        ['It gets worse when it is hot and dry, because the leaf closes its pores and carbon dioxide runs low.', write('n3', '- Worse when hot and dry', 'red')],
+        ['Maize and sugar cane have a trick. They first collect carbon dioxide, and then hand it to rubisco in a closed room. They are called C4 plants.', write('n4', '- C4: collect CO₂ first', 'green')],
+        ['A cactus has another one. It opens its pores only at night, when it is cool, and stores the carbon dioxide for the day.', write('n5', '- Cactus: collect at night', 'green')],
+        ['One problem, two clever answers.', point('n4', 'tick', 'green')],
+      ], ['Why does a cactus open its pores at night?', 'It loses less water then', ['There is more light', 'There is no oxygen at night', 'It sleeps during the day'], 'At night it is cooler, so much less water escapes while it collects carbon dioxide.']),
+    ],
+    answers: [
+      [['what is ATP', 'what does ATP do'], ['A T P is a small molecule that carries energy, like a charged battery.', 'The light reactions charge it, and the Calvin cycle uses it to build sugar.']],
+      [['what is NADPH'], ['N A D P H carries electrons and energy from the light reactions to the Calvin cycle.', 'There they help to turn carbon dioxide into sugar.']],
+      [['where does the calvin cycle happen', 'what is the stroma'], ['It happens in the stroma, the liquid that fills the chloroplast around the thylakoids.']],
+      [['why does the calvin cycle need light', 'does the calvin cycle need light'], ['It does not use light directly. But it needs the charged batteries from the light reactions.', 'So when it is dark for a while, the batteries run out, and the cycle stops, too.']],
+    ],
   },
 ]
 export default topics

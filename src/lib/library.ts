@@ -19,6 +19,8 @@ export interface TopicProgress {
   by?: 'ready' | 'builtin' | 'ai'
   /** When this version of the lesson was written. */
   written?: number
+  /** Boards with more detail that the learner can still ask for. */
+  more?: Page[]
   quiz?: Quiz
   quizScore?: { right: number; total: number }
   done?: boolean
@@ -102,13 +104,20 @@ export function newId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 }
 
+/** What the outline says about a topic the learner added. */
+export const OWN_TOPIC = 'Added by you.'
+
 /** Lessons saved by the older step-by-step version can't be played on the board; they are made again when opened. */
 function dropOldLessons(course: Course): Course {
   const topics: Record<string, TopicProgress> = {}
   for (const [name, p] of Object.entries(course.topics ?? {})) {
     if (Array.isArray(p?.pages) && Array.isArray(p.lesson?.pages)) topics[name] = p
   }
-  return { ...course, topics }
+  // Topics the learner named belong in the list as well; earlier versions left them out.
+  const known = new Set(course.outline.topics.map((t) => t.title))
+  const own = Object.keys(topics).filter((name) => !known.has(name))
+  const outline = own.length ? { ...course.outline, topics: [...course.outline.topics, ...own.map((title) => ({ title, description: OWN_TOPIC }))] } : course.outline
+  return { ...course, topics, outline }
 }
 
 /** Every saved course, without the contents of its material (see loadCourse). */
@@ -143,13 +152,13 @@ function inTurn<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /** Resolves false when the browser would not store it (for example because it is full). */
-export const saveCourse = (course: Course): Promise<boolean> => inTurn(() => write(course))
+export const saveCourse = (course: Course, at?: number): Promise<boolean> => inTurn(() => write(course, at))
 
-async function write(course: Course): Promise<boolean> {
+async function write(course: Course, at = Date.now()): Promise<boolean> {
   try {
     await run([STORE, MATERIALS], 'readwrite', (tx) => {
       if (saved.get(course.id) !== course.material) tx.objectStore(MATERIALS).put({ id: course.id, material: course.material })
-      return tx.objectStore(STORE).put({ ...course, material: light(course.material), updatedAt: Date.now() })
+      return tx.objectStore(STORE).put({ ...course, material: light(course.material), updatedAt: at })
     })
     saved.set(course.id, course.material)
     return true

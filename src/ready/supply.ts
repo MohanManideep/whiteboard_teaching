@@ -1,4 +1,4 @@
-import { board, draw, lesson, point, title, write, type ReadyTopic } from './kit'
+import { board, draw, formula, lesson, point, title, write, type ReadyTopic } from './kit'
 
 const AXES = '<path d="M60 20 L60 250 L380 250" stroke="black" stroke-width="3" fill="none"/><text x="34" y="34" font-size="19" text-anchor="middle">price</text><text x="334" y="278" font-size="19" text-anchor="middle">amount</text>'
 
@@ -43,6 +43,14 @@ const topics: ReadyTopic[] = [
           ['Next time you see a price jump, ask yourself: did the buyers change, or the sellers?', write('n3', 'Ask: which line moved?', 'green')],
           ['With that one question, you already think like an economist.', point('n3', 'circle')],
         ], ['A new machine makes phones much cheaper to build. What happens to their price?', 'It falls, because supply grows', ['It rises, because demand grows', 'It stays the same', 'It falls, because demand shrinks'], 'Cheaper production moves supply to the right, and the balance moves to a lower price.']),
+        board('Common mistakes', [
+          ['One mix-up is so common that almost every exam asks for it. Let us get it right.', title('Move along or shift?')],
+          ['When only the price of ice cream changes, you walk along the same line.', write('n1', '- Price changes: along the line', 'blue')],
+          ['When anything else changes, the whole line moves. That is called a shift.', write('n2', '- Anything else: the line shifts', 'red')],
+          ['The weather, your income, a new fashion, or the price of something similar: these all shift demand.', write('n3', '- Weather, income, fashion: demand')],
+          ['The cost of milk, new machines, or a tax: these shift supply.', write('n4', '- Costs, machines, tax: supply')],
+          ['Ask one question: would people want more at the same price? If yes, it is a shift.', point('n2', 'circle')],
+        ], ['Ice cream gets cheaper, so people buy more of it. What happened to the demand line?', 'Nothing, we moved along it', ['It shifted right', 'It shifted left', 'It disappeared'], 'Only the price changed, so we walk along the same line.']),
       ],
       ['Demand: the higher the price, the less people buy.', 'Supply: the higher the price, the more sellers offer.', 'The market price settles where both lines cross.', 'When demand or supply shifts, the balance moves.'],
       [
@@ -52,6 +60,31 @@ const topics: ReadyTopic[] = [
         ['Tea becomes fashionable. What happens to price and amount sold?', 'Both rise', ['Both fall', 'Price rises, amount falls', 'Price falls, amount rises'], 'Demand moves right along the supply curve: up and to the right.'],
       ],
     ),
+    deeper: [
+      board('Going deeper: how strongly do people react?', [
+        ['If the price goes up by ten percent, do people buy a little less, or a lot less? That is elasticity.', title('Elasticity')],
+        ['Divide the change in amount by the change in price, both in percent.', formula('f', '\\text{elasticity} = \\frac{\\%\\text{ change in amount}}{\\%\\text{ change in price}}')],
+        ['Salt gets ten percent more expensive. You still buy it. Demand hardly reacts.', write('n1', '- Salt: hardly reacts', 'blue')],
+        ['One brand of chocolate gets ten percent more expensive. You take another one. Demand reacts strongly.', write('n2', '- One chocolate brand: reacts a lot', 'red')],
+        ['So the big question is: can you easily replace it, or live without it?', write('n3', '- Easy to replace: reacts strongly')],
+        ['That is why taxes on petrol bring in so much money. In the short run, people still have to drive.', point('n1', 'circle')],
+      ], ['Which of these will people still buy when the price doubles?', 'Medicine they need', ['One brand of cola', 'Cinema tickets', 'Flowers'], 'There is no easy replacement, so demand hardly reacts to the price.']),
+      board('Going deeper: when prices are fixed', [
+        ['Sometimes a government fixes a price. What happens then? Our picture tells us.', title('Fixed prices')],
+        ['Say rents may not go above a certain limit, and the limit is below the balance.', write('n1', '- Limit below the balance', 'blue')],
+        ['Then more people want a flat than there are flats. That is a shortage.', write('n2', '- Too low: shortage', 'red')],
+        ['Now the opposite: a minimum price above the balance, for example for butter.', write('n3', '- Minimum above the balance')],
+        ['Then more is made than people buy. That is a surplus.', write('n4', '- Too high: surplus', 'red')],
+        ['This does not mean such rules are always wrong. Some people gain and some lose, and that is a question of politics.', point('n2', 'underline')],
+      ]),
+    ],
+    answers: [
+      [['why do prices rise', 'why does the price go up', 'what makes prices go up'], ['A price rises when people want more than before, or when there is less to sell.', 'In both cases the lines cross higher up: more buyers than goods push the price up.']],
+      [['why do prices fall', 'why does the price go down'], ['A price falls when fewer people want something, or when sellers can offer more of it.', 'Then goods are left over, and sellers lower the price to get rid of them.']],
+      [['what is inflation', 'why is there inflation'], ['Inflation means that prices in general rise, not only the price of one thing.', 'Supply and demand explain single prices. Inflation is about all of them together, and about how much money there is.']],
+      [['who sets the price', 'who decides the price'], ['In a free market nobody decides alone. Sellers try a price, and buyers say yes or no with their money.', 'Step by step, the price moves to where both sides fit.']],
+      [['why does the demand curve go down', 'why does demand slope down'], ['At a higher price, some people buy less, and others do not buy at all.', 'So a higher price goes with a smaller amount, and that makes the line go down.']],
+    ],
   },
 ]
 export default topics

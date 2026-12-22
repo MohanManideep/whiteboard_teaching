@@ -41,6 +41,15 @@ const topics: ReadyTopic[] = [
           ['In the end, Robespierre himself went to the guillotine.', write('n4', '- In 1794 he falls himself')],
           ['So here is a hard question people still argue about: can you defend freedom with terror?', point('n1', 'underline')],
         ]),
+        board('Who was who', [
+          ['Many names, but four of them are enough to follow the story.', title('Four names to know')],
+          ['Louis the Sixteenth: the king who had to ask for money, and lost everything.', write('a', '- Louis XVI: the king', 'blue')],
+          ['Marie Antoinette, his wife. People saw her as a symbol of waste. She was executed nine months after him.', write('b', '- Marie Antoinette: the queen')],
+          ['By the way, she almost certainly never said: let them eat cake.', point('b', 'underline')],
+          ['Robespierre: the lawyer who spoke for the poor, and then led the Terror.', write('c', '- Robespierre: led the Terror', 'red')],
+          ['And Napoleon: the general who ended the Revolution, and kept many of its laws.', write('d', '- Napoleon: ended it in 1799', 'green')],
+          ['A king, a queen, a lawyer and a general. That is almost the whole plot.', point('d', 'tick', 'green')],
+        ], ['Who took power in 1799 and ended the Revolution?', 'Napoleon', ['Robespierre', 'Louis XVI', 'Lafayette'], 'General Napoleon Bonaparte took power in November 1799.']),
         board('What remains', [
           ['So was it all for nothing? France got an emperor after all.', title('What it left behind')],
           ['No. Three words went around the world: liberty, equality, fraternity.', write('n1', 'Liberty, equality, fraternity', 'blue')],
@@ -58,6 +67,33 @@ const topics: ReadyTopic[] = [
         ['Who took power in 1799?', 'Napoleon', ['Robespierre', 'Louis XVI', 'Voltaire'], 'General Napoleon Bonaparte ended the Revolution’s last government.'],
       ],
     ),
+    deeper: [
+      board('Going deeper: cause and trigger', [
+        ['Historians separate two things that are easy to mix up: causes and triggers.', title('Causes and triggers')],
+        ['A cause builds up slowly, for years.', write('n1', '- Cause: builds up slowly', 'blue')],
+        ['Here: unfair taxes, growing debt, and new ideas about rights.', write('n2', '- Unfair tax, debt, new ideas')],
+        ['A trigger is the event that sets it off.', write('n3', '- Trigger: sets it off', 'red')],
+        ['Here: the bad harvest of 1788, and the king calling the Estates-General in 1789.', write('n4', '- Harvest 1788, assembly 1789')],
+        ['Without the causes, the trigger does nothing. Without the trigger, the anger might have stayed quiet for years.', point('n3', 'circle')],
+        ['Use this in every history exam. It turns a list of facts into an explanation.'],
+      ]),
+      board('Going deeper: did it succeed?', [
+        ['Was the Revolution a success? Good answers look at both sides.', title('A success or not?')],
+        ['On one side: the end of noble privileges, equality before the law, and a written declaration of rights.', write('a', '- Yes: rights, equal law', 'green')],
+        ['Land from the church and from nobles was sold, much of it to townspeople and farmers.', write('b', '- Yes: land changed hands', 'green')],
+        ['On the other side: tens of thousands of dead, and more than twenty years of war in Europe.', write('c', '- No: terror and war', 'red')],
+        ['Women marched and argued for their rights, but they did not get the vote.', write('d', '- No: women left out', 'red')],
+        ['And after ten years, one man ruled again.', write('e', '- No: an emperor in 1804', 'red')],
+        ['So the honest answer is: it failed in the short run, and changed the world in the long run.', point('a', 'circle')],
+      ]),
+    ],
+    answers: [
+      [['why did the revolution start', 'what caused the french revolution', 'why did it begin', 'what were the causes'], ['Three things came together. The king was broke, the harvest of 1788 was terrible, and new ideas said that birth should not decide who rules.', 'The people who paid most of the tax had the least to say. When the king called an assembly in 1789, that anger broke out.']],
+      [['why was the Bastille stormed', 'why did people storm the Bastille'], ['The crowd was looking for gunpowder, because they feared that the king would send soldiers against them.', 'The Bastille was also a royal prison, so its fall showed that the king had lost control.']],
+      [['what was the reign of terror', 'why was there a terror'], ['From 1793 to 1794 a small committee ruled France and had about seventeen thousand people officially executed.', 'France was at war and its leaders saw enemies everywhere, so they used fear to hold on to power.']],
+      [['why was the king executed', 'why did they kill the king'], ['Louis the Sixteenth tried to flee in 1791 and was suspected of working with foreign armies.', 'The new republic put him on trial for treason, and he was executed in January 1793.']],
+      [['what were the three estates', 'what is the third estate'], ['The First Estate was the church, the Second Estate the nobles, and the Third Estate everybody else.', 'The Third Estate was about ninety-eight percent of the people, and it carried most of the tax.']],
+    ],
   },
 ]
 export default topics

@@ -20,6 +20,8 @@ export interface TutorSettings {
   apiKey: string
   model: string
   level: string
+  /** Stops the request when the learner cancels. */
+  signal?: AbortSignal
 }
 
 /** Running cost of all requests in this browser tab, in US dollars. */
@@ -72,6 +74,7 @@ async function askOther<T>(
     schema,
     onText,
     onActivity: activity,
+    signal: settings.signal,
     effort,
   })
   recordTokens(p, settings.model, r.inputTokens, 0, r.cachedTokens, r.outputTokens)
@@ -164,7 +167,7 @@ async function ask<T>(
     messages: baseMessages(settings, material, history.map((t) => ({ role: t.role, content: t.text })), instruction),
     output_config: { effort: 'medium', format: betaZodOutputFormat(schema) },
     ...fallbackParams(settings.model),
-  })
+  }, { signal: settings.signal })
   recordUsage(response.model, response.usage)
   checkStop(response.stop_reason)
   if (!response.parsed_output) throw new Error('The AI returned an answer in an unexpected format. Please try again.')
@@ -214,6 +217,7 @@ async function fetchLink(settings: TutorSettings, url: string): Promise<Source> 
       schema: null,
       web: true,
       onActivity: activity,
+      signal: settings.signal,
     })
     recordTokens(settings.provider, settings.model, r.inputTokens, 0, r.cachedTokens, r.outputTokens)
     text = r.text
@@ -238,7 +242,7 @@ async function fetchLinkAnthropic(settings: TutorSettings, prompt: string): Prom
       tools: [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 3 }],
       output_config: { effort: 'low' },
       ...fallbackParams(settings.model),
-    })
+    }, { signal: settings.signal })
     recordUsage(response.model, response.usage)
     checkStop(response.stop_reason === 'max_tokens' ? null : response.stop_reason)
     text += response.content.map((b) => (b.type === 'text' ? b.text : '')).join('')
@@ -301,7 +305,7 @@ export async function makeLesson(
     messages: baseMessages(settings, material, [], instruction),
     output_config: { effort: 'medium', format: betaZodOutputFormat(LessonSchema) },
     ...fallbackParams(settings.model),
-  })
+  }, { signal: settings.signal })
   let json = ''
   stream.on('text', (delta) => {
     json += delta

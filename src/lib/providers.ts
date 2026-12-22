@@ -164,11 +164,16 @@ async function streamSSE(
   onEvent: (data: Record<string, unknown>, event: string) => void,
   onActivity?: (a: Activity) => void,
   retries: number[] = BUSY_RETRY_MS,
+  /** Stops the request when the learner cancels. */
+  signal?: AbortSignal,
 ): Promise<void> {
   const started = Date.now()
   let busyRetries = 0
   for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted()
     const controller = new AbortController()
+    const stop = () => controller.abort()
+    signal?.addEventListener('abort', stop)
     let idle = setTimeout(() => controller.abort(), IDLE_MS)
     const poke = () => {
       clearTimeout(idle)
@@ -229,6 +234,7 @@ async function streamSSE(
       }
       return
     } catch (e) {
+      signal?.throwIfAborted()
       if (e instanceof ProviderError && e.status !== 0) throw e
       if (!(e instanceof TypeError || (e instanceof DOMException && e.name === 'AbortError'))) throw e
       if (attempt === 0 && !received) continue
@@ -237,6 +243,7 @@ async function streamSSE(
       throw new ProviderError(0, `${NETWORK_MSG} (Details: ${why}, after ${secs} s.)`)
     } finally {
       clearTimeout(idle)
+      signal?.removeEventListener('abort', stop)
     }
   }
 }
@@ -281,6 +288,8 @@ async function callOpenAI(c: OtherCall): Promise<CallResult> {
       else if (type === 'error') throw new ProviderError(400, (data.message as string) ?? 'The AI service returned an error.')
     },
     c.onActivity,
+    undefined,
+    c.signal,
   )
   if (refused) throw new Error('The AI declined this request. Try a different topic or rephrase your question.')
   const done = (final ?? {}) as { status?: string; error?: { message?: string }; usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } } }
@@ -369,7 +378,7 @@ async function callGeminiModel(c: OtherCall, model: string, retries: number[]): 
     }
     if (cand?.finishReason) finish = cand.finishReason
     if (data.usageMetadata) usage = data.usageMetadata as typeof usage
-  }, c.onActivity, retries)
+  }, c.onActivity, retries, c.signal)
   if (blocked || finish === 'SAFETY' || finish === 'PROHIBITED_CONTENT') {
     throw new Error('The AI declined this request. Try a different topic or rephrase your question.')
   }
@@ -398,6 +407,7 @@ export interface OtherCall {
   /** Called with the full text so far, as it streams in. */
   onText?: (text: string) => void
   onActivity?: (a: Activity) => void
+  signal?: AbortSignal
   /** How hard the model thinks (Gemini). Lessons use medium, everything else low. */
   effort?: 'low' | 'medium'
 }

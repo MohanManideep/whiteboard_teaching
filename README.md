@@ -15,9 +15,9 @@ Give it a topic, your slides, notes or web links, and a teacher explains it to y
 | Cost | free | paid to the AI provider (Gemini has a free tier) |
 | Questions | answered from the lesson, by calculating, or from Wikipedia | answered freely |
 
-- **Ready-made lessons:** neural networks, photosynthesis, derivatives, Pythagoras, Bayes, Newton's laws, supply and demand, the French Revolution. They work offline.
-- **Maths:** type `2x + 3 = 7`, `x^2 - 5x + 6 = 0`, `derivative of x^2 sin(x)`, `plot x^2 - 4` or `15% of 80` and it is worked out step by step.
-- **If the AI fails** (busy, out of quota, no internet), the built-in teacher steps in.
+- **Ready-made lessons:** 16 subjects, from fractions, atoms and electric circuits to volcanoes, black holes, the human heart, machine learning and World War II. Each has worked examples, common mistakes and "Go deeper" boards with more detail. They work offline and never use AI, even when a key is saved.
+- **Maths:** type `2x + 3 = 7`, `x^2 - 5x + 6 = 0`, `derivative of x^2 sin(x)`, `integral of x^2`, `plot x^2 - 4`, `2x + 3 > 7`, `2x + y = 7, x - y = 2` or `1/2 + 1/3` and it is worked out step by step, with exact fractions. Beginners get the idea behind it first.
+- **If the AI fails** (busy, out of quota, no internet), the built-in teacher steps in. You can also cancel, or hand the work to the built-in teacher yourself.
 - Quick checks, feedback and quizzes never need an extra AI request.
 
 The built-in teacher picks out and explains what your material says. It does not invent explanations, so for a topic that needs re-explaining in other words, the AI teacher is better.
@@ -38,6 +38,7 @@ The built-in teacher picks out and explains what your material says. It does not
 - End-of-topic quiz with key takeaways; finished topics are ticked off.
 - **Works offline** once opened: ready-made lessons, maths, your own files and saved lessons.
 - Everything is saved in your browser: reload or come back later and continue where you left off.
+- **Backup:** save all your courses to a file and restore them on another device. Your AI key is never in the file.
 - Download lesson notes (Markdown) or print / save them as PDF.
 - Works with Anthropic (Claude), OpenAI (GPT) or Google (Gemini) keys, with a recommended, best and cheapest model for each, or any model ID.
 - Test your key before starting, and see the estimated API cost of your session.
@@ -89,19 +90,20 @@ One-time setup: repo **Settings → Pages → Source: GitHub Actions**.
   - `tutor.ts` – plans courses, writes lessons, answers questions.
   - `doc.ts`, `text.ts` – headings, sentences and key terms of a text.
   - `lesson.ts`, `sketch.ts` – picks the points worth teaching and turns them into boards, drawings and questions.
-  - `solver.ts` – worked maths. `answer.ts` – finds answers in the material.
+  - `solver.ts`, `equations.ts`, `maths.ts`, `warmup.ts` – worked maths. `answer.ts` – finds answers in the material.
   - `wiki.ts`, `html.ts`, `pdf.ts` – read Wikipedia, web pages and PDFs.
 - `src/ready/` – ready-made lessons, written by hand.
 - `src/lib/ai.ts` – AI requests (outline, streamed lessons, questions, reading links).
 - `src/lib/providers.ts` – OpenAI and Gemini support.
-- `src/lib/library.ts` – saved courses (IndexedDB).
+- `src/lib/library.ts` – saved courses (IndexedDB). `backup.ts` – saving them to a file.
+- `src/lib/back.ts` – the Back button goes up one screen inside the app.
 - `src/lib/schema.ts` – the lesson format: boards made of beats, each one spoken sentence plus one board action (write, formula, sketch, plot, point, talk).
 - `src/lib/board.ts` – lays out a board, timing of each beat, hand-drawn marks.
 - `src/components/board/` – the whiteboard: handwriting, diagrams drawn stroke by stroke, graphs, marks and the marker pen.
 - `src/components/LessonPlayer.tsx` – plays a lesson: voice, captions, controls, questions.
 - `src/lib/speech.ts` – picking a natural voice and speaking each beat.
 - `src/lib/voice.ts` – the Gemini voice: one clip per board, where each sentence starts in it, and clips saved on the device.
-- `src/lib/expr.ts` – safe maths for graphs and the solver.
+- `src/lib/expr.ts`, `algebra.ts`, `calculus.ts` – safe maths for graphs and the solver.
 - `src/lib/material.ts` – reading PDFs, slides, Word and text files, links and topics; PDF page ranges.
 
 ## Roadmap

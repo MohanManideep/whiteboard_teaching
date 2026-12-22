@@ -29,6 +29,8 @@ interface Props {
   onDone: () => void
   onNextTopic?: () => void
   /** Has the AI write this lesson again; missing without a key. */
+  /** Adds more detailed boards to the end, when there are some. */
+  onDeeper?: () => void
   onRewrite?: () => void
   onQuiz: () => void
   onExit: () => void
@@ -138,6 +140,7 @@ export function LessonPlayer({
   onAnswerCheck,
   onDone,
   onNextTopic,
+  onDeeper,
   onRewrite,
   onQuiz,
   onExit,
@@ -180,6 +183,10 @@ export function LessonPlayer({
   const [panel, setPanel] = useState<Panel>(null)
   const [question, setQuestion] = useState('')
   const [printing, setPrinting] = useState(false)
+  /** The question is folded away to look at the board. */
+  const [peek, setPeek] = useState(false)
+  /** The note about the voice has been read. */
+  const [noteRead, setNoteRead] = useState(false)
 
   const pagesRef = useRef(pages)
   const checked = useRef(new Set<string>())
@@ -489,6 +496,14 @@ export function LessonPlayer({
     [],
   )
 
+  // The note about the voice lies over the board, so it goes away by itself.
+  const voiceNote = ttsFailed || !!aiOff
+  useEffect(() => {
+    if (!voiceNote || noteRead) return
+    const t = window.setTimeout(() => setNoteRead(true), 9000)
+    return () => window.clearTimeout(t)
+  }, [voiceNote, noteRead])
+
   // Keep the phone's screen on while the lesson plays.
   useEffect(() => {
     if (!playing || !('wakeLock' in navigator)) return
@@ -579,6 +594,7 @@ export function LessonPlayer({
 
   const pick = async (option: number) => {
     stopAside()
+    setPeek(false)
     const key = pageKey(page)
     if (!(await onAnswerCheck(option))) return
     checked.current.add(key)
@@ -588,6 +604,7 @@ export function LessonPlayer({
 
   const skipCheck = () => {
     checked.current.add(pageKey(page))
+    setPeek(false)
     stopAside()
     setPanel(null)
     setPlaying(true)
@@ -638,6 +655,7 @@ export function LessonPlayer({
     setVoiceOn(on)
     setTtsFailed(false)
     setAiOff(null)
+    setNoteRead(false)
     savePrefs({ voiceOn: on })
     if (!on) stopAside()
     else unlockSpeech()
@@ -674,6 +692,7 @@ export function LessonPlayer({
         </div>
       </header>
 
+      <div className="wb-area">
       <div className="wb-stage" ref={stageRef}>
         {size.scale > 0 && (
           <div
@@ -713,7 +732,19 @@ export function LessonPlayer({
                   <button className="primary" onClick={onQuiz}>
                     {progress.quizScore ? 'Review the quiz' : 'Take the quiz'}
                   </button>
-                  {onRewrite && progress.by === 'builtin' && <button onClick={onRewrite}>Explain it in more depth with AI</button>}
+                  {onDeeper && (
+                    <button
+                      onClick={() => {
+                        onDeeper()
+                        setPanel(null)
+                        setStarted(true)
+                        setPlaying(true)
+                      }}
+                    >
+                      Go deeper
+                    </button>
+                  )}
+                  {onRewrite && progress.by !== 'ai' && <button onClick={onRewrite}>Explain it in more depth with AI</button>}
                   {onNextTopic && <button onClick={onNextTopic}>Next topic</button>}
                   <button onClick={() => goTo(0)}>Watch again</button>
                   <button onClick={onExit}>All topics</button>
@@ -723,29 +754,35 @@ export function LessonPlayer({
           </div>
         )}
       </div>
-
-      {showCaptions && started && caption && panel !== 'check' && (
-        <p className="wb-captions" aria-live="polite">
-          <MathText text={caption} />
+      {!noteRead && !panel && ttsFailed && voiceOn && !useAi && (
+        <p className="wb-note-line" role="status">
+          The voice could not play on this device, so the words are shown instead. Tap the speaker to try again.
+          <button className="link" onClick={() => setNoteRead(true)}>
+            OK
+          </button>
         </p>
       )}
-      {ttsFailed && voiceOn && !useAi && (
-        <p className="wb-note-line">The voice could not play on this device, so the words are shown instead. Tap the speaker to try again.</p>
-      )}
-      {aiOff && voiceOn && !!aiVoice && (
-        <p className="wb-note-line">
+      {!noteRead && !panel && aiOff && voiceOn && !!aiVoice && (
+        <p className="wb-note-line" role="status">
           {aiOff === 'quota'
             ? 'The natural AI voice has reached its limit for today (free Gemini keys allow only a few clips a day), so the device voice is used.'
             : 'The Gemini key for the natural voice did not work, so the device voice is used. You can check it in Settings.'}
+          <button className="link" onClick={() => setNoteRead(true)}>
+            OK
+          </button>
         </p>
       )}
-
       {panel === 'check' && (
-        <div className="wb-sheet" role="group" aria-label="Quick check">
-          <p>
-            <strong>Quick check:</strong> <MathText text={page.check} />
-          </p>
-          {!!page.options?.length && (
+        <div className={`wb-sheet ${peek ? 'peek' : ''}`} role="group" aria-label="Quick check">
+          <div className="wb-sheet-head">
+            <p>
+              <strong>Quick check:</strong> <MathText text={page.check} />
+            </p>
+            <button type="button" className="link" onClick={() => setPeek(!peek)} aria-expanded={!peek}>
+              {peek ? 'Show answers' : 'See the board'}
+            </button>
+          </div>
+          {!peek && !!page.options?.length && (
             <div className="wb-options">
               {page.options.map((o, i) => (
                 <button key={i} className="option" onClick={() => pick(i)}>
@@ -787,6 +824,13 @@ export function LessonPlayer({
             Never mind
           </button>
         </form>
+      )}
+      </div>
+
+      {showCaptions && started && (
+        <p className="wb-captions" aria-live="polite">
+          <MathText text={caption} />
+        </p>
       )}
 
       <div className="wb-track" aria-label="Boards">

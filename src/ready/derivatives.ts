@@ -51,6 +51,23 @@ const topics: ReadyTopic[] = [
         ['In the definition, what happens to h?', 'It shrinks towards 0', ['It grows forever', 'It is always 1', 'It equals x'], 'The smaller the step, the closer the line gets to the tangent.'],
       ],
     ),
+    deeper: [
+      board('Going deeper: use the definition', [
+        ['Let us use the definition once, all the way. Then you know why the shortcuts are true.', title('From the definition')],
+        ['Take x squared, and go a small step h further.', formula('a', '\\frac{(x+h)^2 - x^2}{h}', 'black')],
+        ['Multiply out the top.', formula('b', '\\frac{x^2 + 2xh + h^2 - x^2}{h}', 'black')],
+        ['The x squared goes away.', formula('c', '\\frac{2xh + h^2}{h}', 'black')],
+        ['Every part on top has an h, so divide by it.', formula('d', '2x + h')],
+        ['And now let h shrink to zero.', formula('e', '2x', 'green')],
+        ['There it is: the slope of x squared is two x. At three that is six, just like our numbers said.', point('e', 'circle', 'green')],
+      ], ['Why may we divide by h?', 'h is small, but not zero yet', ['h is exactly zero', 'h is always one', 'Dividing by zero is fine here'], 'We divide first, while h is still a real small number. Only then do we let it shrink.']),
+    ],
+    answers: [
+      [['what is a derivative used for', 'why do we need derivatives', 'where are derivatives used'], ['Derivatives tell you how fast something changes: speed, growth, cooling, or profit.', 'They also find the best value, because at the top or bottom of a curve the derivative is zero.']],
+      [['what is the difference between average and derivative'], ['The average looks at a whole stretch, such as one hundred kilometres in two hours.', 'The derivative looks at one single moment, like the speedometer.']],
+      [['what is a limit', 'what does lim mean'], ['A limit is the value that something gets closer and closer to.', 'Here the slope gets closer and closer to six when the step gets smaller and smaller.']],
+      [['why does h go to zero', 'why do we let h shrink'], ['With a big step, the line cuts through the curve and gives only a rough slope.', 'The smaller the step, the closer the line gets to the tangent. In the limit it is exact.']],
+    ],
   },
   {
     title: 'The rules you need',
@@ -82,6 +99,23 @@ const topics: ReadyTopic[] = [
           ['Outside first, then times the inside. Forgetting that last step is the most common mistake of all.', point('c', 'circle')],
           ['Think of gears. If one wheel turns twice as fast as the next, and that one three times as fast as the last, you multiply: six times.'],
         ], ['What is the derivative of $(2x)^3$?', '$6(2x)^2$', ['$3(2x)^2$', '$2(2x)^3$', '$6x^2$'], 'The outside gives three times two x squared, and the inside gives another two. Three times two is six.']),
+        board('Find the highest point', [
+          ['Now let us use it for something real. You have twenty metres of fence for a rectangular garden. How large can it be?', title('Example: the best garden')],
+          ['If one side is x, the other one is ten minus x, because both together are half of the fence.', formula('a', 'A = x(10 - x) = 10x - x^2', 'black')],
+          ['Look at the curve: it goes up, has a top, and goes down again.', plot('g', ['10*x - x^2'], [0, 10])],
+          ['At the top, the slope is zero. So take the derivative, and set it to zero.', formula('b', '10 - 2x = 0')],
+          ['That gives x equals five.', formula('c', 'x = 5', 'green')],
+          ['Five by five: a square, with twenty-five square metres. No other rectangle does better.', point('c', 'circle', 'green')],
+        ], ['Why do we set the derivative to zero?', 'At the top the curve is flat', ['Zero is the smallest number', 'The garden has no area', 'It makes x disappear'], 'At the highest point the curve goes neither up nor down, so its slope is zero.']),
+        board('Common mistakes', [
+          ['Before you go, here are the four classic mistakes.', title('Common mistakes')],
+          ['The derivative of a plain number is zero, not the number itself.', formula('a', "(7)' = 0, \\text{ not } 7", 'red')],
+          ['The product of two functions is not just derivative times derivative.', formula('b', "(f \\cdot g)' \\ne f' \\cdot g'", 'red')],
+          ['The right way is the product rule: each one takes its turn.', formula('c', "(f g)' = f' g + f g'", 'green')],
+          ['Do not forget the inside with the chain rule.', formula('d', "((2x)^3)' = 3(2x)^2 \\cdot 2", 'black')],
+          ['And watch out with one over x. Write it as a power first, then it is easy.', formula('e', "\\left(\\tfrac{1}{x}\\right)' = (x^{-1})' = -x^{-2}", 'black')],
+          ['Get these right, and you are better than most.', point('c', 'tick', 'green')],
+        ]),
       ],
       ['Power rule: bring the power down, make it one smaller.', 'Plain numbers vanish, and numbers in front stay.', 'Sums are done piece by piece.', 'Chain rule: outside first, times the derivative of the inside.'],
       [
@@ -91,6 +125,24 @@ const topics: ReadyTopic[] = [
         ['What is the derivative of $(x + 5)^2$?', '$2(x + 5)$', ['$2x$', '$(x + 5)$', '$2(x + 5) \\cdot 5$'], 'The outside gives two times x plus five, and the inside has slope one.'],
       ],
     ),
+    deeper: [
+      board('Going deeper: e, sine and cosine', [
+        ['Three functions come up everywhere, and their derivatives are worth knowing by heart.', title('Three to remember')],
+        ['The number e has a special curve: its slope is always as large as its height.', formula('a', "(e^x)' = e^x")],
+        ['Sine turns into cosine.', formula('b', "(\\sin x)' = \\cos x")],
+        ['And cosine turns into minus sine.', formula('c', "(\\cos x)' = -\\sin x", 'red')],
+        ['Look at the two curves. Where blue, the sine, is at its top, red, the cosine, is exactly zero.', plot('g', ['sin(x)', 'cos(x)'], [0, 6.3])],
+        ['With the chain rule, they combine with everything else.', formula('d', "(\\sin 3x)' = 3 \\cos 3x", 'black')],
+        ['Do not forget that minus sign. It is the one everybody loses.', point('c', 'circle')],
+      ], ['What is the derivative of $e^{2x}$?', '$2e^{2x}$', ['$e^{2x}$', '$2x e^{2x}$', '$e^2$'], 'e to the something stays, times the derivative of the inside, which is two.']),
+    ],
+    answers: [
+      [['what is the product rule', 'how do I derive a product'], ['For two functions multiplied, each one takes its turn: derivative of the first times the second, plus the first times the derivative of the second.', 'For x squared times sine x, that gives two x times sine x, plus x squared times cosine x.']],
+      [['what is the quotient rule', 'how do I derive a fraction'], ['Take the derivative of the top times the bottom, minus the top times the derivative of the bottom, and divide by the bottom squared.']],
+      [['why does the power rule work', 'where does the power rule come from'], ['Take a small step h in x to the n and multiply out. The first new term is n times x to the n minus one, times h.', 'Divide by h and let it shrink. Everything else disappears, and n times x to the n minus one is left.']],
+      [['when do I use the chain rule', 'what is the chain rule'], ['You use it when one function sits inside another, like sine of three x.', 'Take the derivative of the outside, leave the inside alone, and multiply by the derivative of the inside.']],
+      [['why is the derivative of a constant zero', 'why does the number disappear'], ['A plain number never changes. Its graph is a flat line, and a flat line has slope zero.']],
+    ],
   },
 ]
 export default topics

@@ -41,8 +41,17 @@ const topics: ReadyTopic[] = [
           ['The x values are the facts coming in.', write('r1', '- x: the inputs')],
           ['The w values are the weights, how much each fact matters.', write('r2', '- w: the weights', 'blue')],
           ['And b is the bias. Think of it as your mood: some people say yes to the beach almost whatever happens.', write('r3', '- b: the bias, a head start', 'red')],
-          ['So where do good weights come from? Nobody types them in. The network learns them, and that is our next lesson.', point('r2', 'circle')],
+          ['So where do good weights come from? Nobody types them in. The network learns them, and we will see how in the last lesson.', point('r2', 'circle')],
         ]),
+        board('Try one yourself', [
+          ['Your turn to be the neuron. Shall you take an umbrella?', title('Example: umbrella?')],
+          ['Input one: dark clouds, yes, so one. Its weight is three.', formula('a', '1 \\cdot 3 = 3', 'blue')],
+          ['Input two: the forecast says dry, so rain is zero. Its weight is four.', formula('b', '0 \\cdot 4 = 0', 'blue')],
+          ['The bias is minus two, because you do not like carrying things.', formula('c', '-2', 'red')],
+          ['Add it all up.', formula('d', '3 + 0 - 2 = 1', 'black')],
+          ['Squeeze one with the sigmoid, and you get about seventy-three percent.', formula('e', '\\sigma(1) \\approx 0.73', 'green')],
+          ['So: probably yes. Now you have done by hand what a computer does billions of times a second.', point('e', 'circle', 'green')],
+        ], ['In this example the forecast changes to rain, so that input becomes 1. What is the sum now?', '5', ['1', '4', '7'], 'Three plus four minus two is five, a very clear yes.']),
       ],
       ['A neuron takes many inputs and gives one output.', 'Weights say how much each input matters, and in which direction.', 'The activation squeezes the sum into a useful range, such as 0 to 1.', 'The bias gives the neuron a head start towards yes or no.'],
       [
@@ -52,6 +61,11 @@ const topics: ReadyTopic[] = [
         ['A neuron says yes far too easily. Which change makes it stricter?', 'A lower bias', ['A higher bias', 'More positive weights', 'Larger inputs'], 'The bias is a head start towards yes. Lowering it means the inputs must work harder.'],
       ],
     ),
+    answers: [
+      [['what is a weight', 'what do weights do'], ['A weight is a number that says how much an input matters.', 'A big positive weight pushes towards yes, and a negative one pushes towards no.']],
+      [['what is bias', 'what is the bias for'], ['The bias is an extra number that is added to the sum, whatever the inputs are.', 'It makes the neuron say yes more easily, or less easily.']],
+      [['is it like a real brain', 'is an artificial neuron like a brain cell'], ['The idea was inspired by brain cells: many signals come in, and one goes out.', 'But it is a very rough copy. A real brain cell is far more complicated.']],
+    ],
   },
   {
     title: 'From one neuron to a network',
@@ -93,6 +107,12 @@ const topics: ReadyTopic[] = [
         ['Which order fits how an image network builds understanding?', 'Edges, shapes, parts, object', ['Object, parts, shapes, edges', 'Parts, edges, object, shapes', 'Shapes, object, edges, parts'], 'Each layer combines what the one before it found.'],
       ],
     ),
+    answers: [
+      [['why do we need activation functions', 'why do we need the activation function', 'what does the activation function do'], ['Without them, many layers together could still only draw a straight line.', 'The activation adds a bend. With many bends, a network can follow almost any shape.']],
+      [['what is a hidden layer', 'why is it called hidden'], ['A hidden layer is a row of neurons between the input and the output.', 'It is called hidden because we only see what goes in and what comes out at the end.']],
+      [['how many layers do I need', 'why are networks deep'], ['Simple tasks need one or two layers. Recognising pictures or speech takes dozens or more.', 'More layers can build more complicated ideas out of simple ones, but they need more examples and more computing.']],
+      [['what is deep learning'], ['Deep learning means neural networks with many layers.', 'Each layer builds on the one before: edges, then shapes, then parts, then whole things.']],
+    ],
   },
   {
     title: 'How the network learns',
@@ -134,6 +154,15 @@ const topics: ReadyTopic[] = [
           ['Every weight gets its share of the blame, and changes by just that much.', write('b2', '- Each weight fixes its share', 'green')],
           ['Guess forwards, blame backwards, adjust, repeat. Now you know how neural networks learn. Well done!', point('b1', 'circle')],
         ]),
+        board('Common mistakes', [
+          ['When people train networks, three things go wrong most often.', title('What goes wrong')],
+          ['One: learning by heart. The network knows its examples perfectly, but fails on new ones. That is called overfitting.', write('m1', '- Overfitting: learned by heart', 'red')],
+          ['You know this from school: someone who memorises old exams, and is lost when the question changes.', point('m1', 'underline')],
+          ['So we keep some examples hidden, and test with those.', write('m2', '- Test with examples it never saw', 'green')],
+          ['Two: bad examples. If all your cat photos were taken at night, it learns the night, not the cat.', write('m3', '- Bad examples teach bad lessons', 'red')],
+          ['Three: the wrong learning rate. Too big jumps around, too small never arrives.', write('m4', '- Learning rate too big or too small', 'red')],
+          ['A network is only as good as the examples it learns from. Remember that when a computer sounds very sure.', point('m3', 'circle')],
+        ], ['A network gets 100% on its training photos and 60% on new ones. What happened?', 'It learned them by heart', ['It needs no more work', 'The new photos are wrong', 'It has too few weights'], 'That gap is the typical sign of overfitting.']),
       ],
       ['Learning is a loop: guess, measure the mistake, adjust, repeat.', 'The loss is one number that says how wrong the guesses are.', 'Gradient descent takes small steps downhill on the loss.', 'Backpropagation works out how much each weight is to blame, from the end to the start.'],
       [
@@ -143,6 +172,24 @@ const topics: ReadyTopic[] = [
         ['In which direction does backpropagation work?', 'From the output back to the input', ['From the input to the output', 'From left to right only', 'In random order'], 'It starts with the mistake at the end and shares the blame backwards.'],
       ],
     ),
+    deeper: [
+      board('Going deeper: one step by hand', [
+        ['Let us do one learning step with real numbers. One weight, one example.', title('One step by hand')],
+        ['The input is two, the weight is one, and the right answer is six.', formula('a', 'x = 2, \\; w = 1, \\; y = 6', 'black')],
+        ['The guess is two times one, so two. That is far off.', formula('b', '\\hat{y} = w x = 2', 'black')],
+        ['The loss is the difference squared: sixteen.', formula('c', 'L = (2 - 6)^2 = 16', 'red')],
+        ['The slope comes from the chain rule: two times the difference, times the input.', formula('d', '\\frac{dL}{dw} = 2 \\cdot (-4) \\cdot 2 = -16')],
+        ['Take a small step against the slope, with learning rate zero point one.', formula('e', 'w = 1 - 0.1 \\cdot (-16) = 2.6', 'green')],
+        ['Now the guess is five point two. Much closer to six, after only one step!', point('e', 'circle', 'green')],
+      ], ['Why do we subtract the slope instead of adding it?', 'We want to go downhill', ['The slope is always negative', 'Adding is slower', 'It keeps the weight positive'], 'The slope points uphill, towards a larger loss. We want the opposite way.']),
+    ],
+    answers: [
+      [['what is the gradient', 'what is gradient descent'], ['The gradient is the slope of the loss. It tells which way the mistake grows.', 'Gradient descent goes the other way, in small steps, until the mistake is small.']],
+      [['what is the loss', 'what is a loss function'], ['The loss is one number that says how wrong the network is.', 'Learning means making that number smaller.']],
+      [['what is overfitting'], ['Overfitting means that the network learned its examples by heart and fails on new ones.', 'More examples, a smaller network, or stopping earlier can help.']],
+      [['what is the learning rate'], ['The learning rate is the size of each step.', 'Too big, and the network jumps over the best point. Too small, and learning takes forever.']],
+      [['how long does it take to train a network'], ['A small network learns in seconds on a laptop.', 'The largest ones train for weeks or months on thousands of special chips.']],
+    ],
   },
 ]
 export default topics

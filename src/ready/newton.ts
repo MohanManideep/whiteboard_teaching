@@ -35,6 +35,15 @@ const topics: ReadyTopic[] = [
           ['That is how a rocket flies: it throws hot gas down, and the gas pushes the rocket up.', write('n3', '- Rocket: gas down, rocket up', 'green')],
           ['And that is how you walk. You push the ground backwards, and the ground pushes you forwards.', point('n2', 'underline')],
         ], ['A big truck hits a small car. Which one feels the larger force?', 'Both feel the same force', ['The car', 'The truck', 'Neither feels any'], 'Forces come in equal pairs. The car is damaged more because its small mass changes speed far more.']),
+        board('Common mistakes', [
+          ['These laws are short, but our everyday feeling often tells us something else. Let us clear that up.', title('Common mistakes')],
+          ['Mistake one: moving things need a force to keep moving. No! They need a force to change.', write('m1', '- Force changes motion, it does not keep it', 'red')],
+          ['Mistake two: heavy things fall faster. Without air, a hammer and a feather land together.', write('m2', '- Without air, all things fall alike', 'red')],
+          ['An astronaut really tried it on the Moon in 1971, and they hit the ground at the same time.', point('m2', 'underline')],
+          ['Mistake three: mass and weight are the same. Mass is how much stuff there is. Weight is how hard gravity pulls on it.', write('m3', '- Mass in kg, weight in N', 'blue')],
+          ['On Earth, one kilogram weighs about ten newtons.', formula('w', 'W = m \\cdot g, \\quad g \\approx 9.8 \\text{ m/s}^2')],
+          ['On the Moon your weight is only a sixth, but your mass stays the same.', point('m3', 'circle')],
+        ], ['An astronaut has a mass of 80 kg on Earth. What is the mass on the Moon?', '80 kg', ['About 13 kg', '0 kg', '800 kg'], 'Mass is the amount of stuff, and it does not change. Only the weight becomes smaller.']),
         board('All three together', [
           ['Let us put all three on one board.', title('The three laws')],
           ['One: no net force, no change.', write('a', '1. No net force: no change', 'blue')],
@@ -52,6 +61,33 @@ const topics: ReadyTopic[] = [
         ['What force gives 8 kg an acceleration of 3 m/s²?', '24 N', ['11 N', '2.7 N', '5 N'], 'Eight times three is twenty-four.'],
       ],
     ),
+    deeper: [
+      board('Going deeper: several forces at once', [
+        ['In real life, several forces act at the same time. What counts is the sum: the net force.', title('Net force')],
+        ['You push a twenty kilogram box with one hundred newtons to the right.', formula('a', 'F_1 = 100 \\text{ N}', 'green')],
+        ['Friction pulls it back with forty newtons to the left.', formula('b', 'F_2 = -40 \\text{ N}', 'red')],
+        ['Add them up, with their signs.', formula('c', 'F = 100 - 40 = 60 \\text{ N}', 'black')],
+        ['Now use the second law. Divide by the mass.', formula('d', 'a = \\frac{60}{20} = 3 \\text{ m/s}^2')],
+        ['And what if friction were one hundred, too? Then the net force is zero, and the speed stays the same.', write('n1', '- Net force 0: steady speed')],
+        ['So steady speed does not mean no forces. It means the forces cancel out.', point('n1', 'circle')],
+      ], ['A car drives at a steady speed on a straight road. What is the net force on it?', 'Zero', ['Forward', 'Backward', 'It depends on the speed'], 'The speed does not change, so the forces cancel: the engine balances friction and air.']),
+      board('Going deeper: momentum', [
+        ['Newton himself wrote the second law in another way, with momentum.', title('Momentum')],
+        ['Momentum is mass times speed. A slow truck can have more of it than a fast ball.', formula('p', 'p = m \\cdot v')],
+        ['A force changes momentum, and it needs time to do it.', formula('q', 'F \\cdot t = \\Delta p', 'black')],
+        ['That explains airbags. Your momentum must go to zero either way.', write('n1', '- Same change of momentum')],
+        ['But the airbag makes it take longer. More time, less force.', write('n2', '- More time, less force', 'green')],
+        ['It is the same reason why you bend your knees when you jump down.', point('n2', 'circle')],
+      ]),
+    ],
+    answers: [
+      [['why do we need seat belts', 'why seat belts'], ['When the car stops suddenly, your body keeps moving at the old speed. That is inertia, the first law.', 'The seat belt gives you the force that stops you together with the car.']],
+      [['why does a rocket fly', 'how does a rocket work', 'how do rockets fly in space'], ['A rocket throws hot gas down with great force, and the gas pushes the rocket up. That is the third law.', 'It does not need air to push against, so it works in empty space, too.']],
+      [['what is friction', 'why does a ball stop rolling'], ['Friction is a force between two things that rub against each other. It works against the motion.', 'Without friction, a rolling ball would keep rolling at the same speed.']],
+      [['what is inertia', 'what does inertia mean'], ['Inertia means that things keep doing what they do: resting things rest, and moving things keep moving.', 'The more mass something has, the harder it is to change its motion.']],
+      [['why do action and reaction not cancel out', 'why do the forces not cancel'], ['The two forces act on two different things. You push the wall, and the wall pushes you.', 'Forces can only cancel when they act on the same thing.']],
+      [['what is a force', 'what does force mean'], ['A force is a push or a pull. It can change how fast something moves, or in which direction.', 'We measure it in newtons. One newton is about the weight of a small apple.']],
+    ],
   },
 ]
 export default topics

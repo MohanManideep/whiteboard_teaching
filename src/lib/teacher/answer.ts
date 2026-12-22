@@ -134,23 +134,31 @@ export type WrittenAnswer = [asks: string[], facts: string[]]
 /** The written answer whose question is closest to this one; null when none is close. */
 export function writtenAnswer(question: string, answers: WrittenAnswer[], topic: string): Page | null {
   const kind = (s: string) => /^\W*(?:but |so |and )?(why|when|who|where|how|what)\b/i.exec(s)?.[1].toLowerCase() ?? ''
+  const plain = (s: string) => (s.toLowerCase().replace(/[’`]/g, "'").replace(/\b(?:please|the|a|an|so|but|and)\b/g, ' ').match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')
+  const asked = plain(question)
+  const same = answers.find(([asks]) => asks.some((ask) => plain(ask) === asked))
+  if (same) return answerBoard(question, same[1], 'Good question.', topic, (f) => `- ${gist(f, 72)}`)
   const wanted = new Set(keyStems(question))
   if (!wanted.size) return null
+  // Small words ("up", "down", "see") decide between answers about the same thing.
+  const every = new Set(asked.split(' '))
   let best: { facts: string[]; score: number } | null = null
   for (const [asks, facts] of answers)
     for (const ask of asks) {
       const stems = new Set(keyStems(ask))
       if (!stems.size) continue
       const both = [...wanted].filter((w) => stems.has(w)).length
-      const score = both / stems.size + both / wanted.size + (kind(ask) && kind(ask) === kind(question) ? 0.25 : 0)
+      const small = new Set(plain(ask).split(' '))
+      const shared = [...small].filter((w) => every.has(w)).length / Math.max(small.size, every.size)
+      const score = both / stems.size + both / wanted.size + shared + (kind(ask) && kind(ask) === kind(question) ? 0.25 : 0)
       if (both / stems.size >= 0.99 && both / wanted.size >= 0.5 && (!best || score > best.score)) best = { facts, score }
     }
-  return best && answerBoard(question, best.facts, 'Good question.', topic)
+  return best && answerBoard(question, best.facts, 'Good question.', topic, (f) => `- ${gist(f, 72)}`)
 }
 
-export function answerBoard(question: string, facts: string[], opening: string, topic: string): Page {
+export function answerBoard(question: string, facts: string[], opening: string, topic: string, shorten: (fact: string) => string = note): Page {
   const lines: Line[] = [[opening, title(capital(gist(question.replace(/\?+$/, ''), 42)) + '?')]]
-  facts.forEach((f, i) => lines.push([f, write(`a${i + 1}`, note(f), i ? 'black' : 'blue')]))
+  facts.forEach((f, i) => lines.push([f, write(`a${i + 1}`, shorten(f), i ? 'black' : 'blue')]))
   lines.push([`So that is the key point. Now back to ${gist(topic, 40)}.`, point('a1', 'circle')])
   return board('Your question', lines)
 }

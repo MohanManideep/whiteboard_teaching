@@ -20,6 +20,8 @@ const CSP = [
 
 const SERVICE_WORKER = `const CACHE = 'whiteboard-__VERSION__'
 const FILES = __FILES__
+// Large parts that not everybody needs, such as the PDF reader. The page asks for them once it is idle.
+const LATER = __LATER__
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))))
 self.addEventListener('activate', (e) =>
   e.waitUntil(
@@ -33,6 +35,10 @@ const keep = (request, response) => {
   }
   return response
 }
+self.addEventListener('message', (e) => {
+  if (e.data !== 'store-the-rest') return
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(LATER.map((f) => c.match(f).then((hit) => hit || c.add(f))))).catch(() => {}))
+})
 self.addEventListener('fetch', (e) => {
   const { request } = e
   if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return
@@ -46,7 +52,7 @@ self.addEventListener('fetch', (e) => {
 })
 `
 
-/** Writes sw.js, which keeps the app usable without internet. Parts only some people need are stored on first use. */
+/** Writes sw.js, which keeps the app usable without internet. The PDF reader follows a little later, and the AI teacher is stored on first use. */
 function offline(): Plugin {
   return {
     name: 'offline',
@@ -54,9 +60,11 @@ function offline(): Plugin {
     generateBundle(_, bundle) {
       const later = /\/(?:ai|pdf|pdf\.worker[\w.]*)-[\w-]+\.m?js$|\.(?:ttf|woff|map)$|cyrillic|greek|vietnamese/
       const files = Object.keys(bundle).filter((f) => f !== 'index.html' && !later.test(f)).sort()
-      const version = createHash('sha256').update(files.join()).digest('hex').slice(0, 12)
+      const reader = /\/(?:pdf|pdf\.worker[\w.]*)-[\w-]+\.m?js$/
+      const rest = Object.keys(bundle).filter((f) => reader.test(f)).sort()
+      const version = createHash('sha256').update([...files, ...rest].join()).digest('hex').slice(0, 12)
       const all = ['./', './favicon.svg', './manifest.webmanifest', ...files.map((f) => `./${f}`)]
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: SERVICE_WORKER.replace('__VERSION__', version).replace('__FILES__', JSON.stringify(all)) })
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: SERVICE_WORKER.replace('__VERSION__', version).replace('__FILES__', JSON.stringify(all)).replace('__LATER__', JSON.stringify(rest.map((f) => `./${f}`))) })
     },
     transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' }],
   }

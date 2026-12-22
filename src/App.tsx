@@ -8,6 +8,7 @@ import {
   listCourses,
   loadCourse,
   newId,
+  OWN_TOPIC,
   rememberLastCourse,
   saveCourse,
   type Course,
@@ -15,9 +16,11 @@ import {
   type TopicProgress,
 } from './lib/library'
 import { applyPageRanges, hasLinks, MAX_PAGES, materialBytes, materialTitle, parseRange, readPdfText, type Material, type Source } from './lib/material'
+import { useBackButton } from './lib/back'
 import { provider as providerInfo, type ProviderId } from './lib/providers'
 import type { Lesson, Page } from './lib/schema'
 import { loadKey, loadModel, loadPrefs, loadProvider, saveKey, saveModel, savePrefs, saveProvider, type Teacher } from './lib/storage'
+import { Backup } from './components/Backup'
 import { Library } from './components/Library'
 import { LessonPlayer } from './components/LessonPlayer'
 import { QuizView } from './components/QuizView'
@@ -28,6 +31,8 @@ import { DEFAULT_AI_VOICE } from './lib/voice'
 
 type Stage = 'home' | 'outline' | 'lesson' | 'quiz'
 
+const STAGES: Stage[] = ['home', 'outline', 'lesson', 'quiz']
+
 const BIG_MATERIAL = 5 * 1024 * 1024
 
 /** The built-in teacher and the AI teacher are loaded when they are first needed. */
@@ -36,6 +41,23 @@ const aiTeacher = () => import('./lib/ai')
 
 /** Set when an error came from the AI service, so its message can be explained. */
 class AiFailure extends Error {}
+
+/** The learner cancelled the work, or wants the built-in teacher to do it. */
+class Stopped extends Error {}
+
+/** Work the learner is waiting for. It can be cancelled, or handed to the built-in teacher. */
+interface Job {
+  all: AbortController
+  ai: AbortController
+}
+
+/** Never resolves; fails once the signal says stop. */
+const stopping = (signal: AbortSignal) =>
+  new Promise<never>((_, reject) => {
+    const stop = () => reject(new Stopped())
+    if (signal.aborted) stop()
+    else signal.addEventListener('abort', stop, { once: true })
+  })
 
 /** Runs an AI request; its errors come back in plain words. */
 async function viaAi<T>(task: (ai: Awaited<ReturnType<typeof aiTeacher>>) => Promise<T>): Promise<T> {
@@ -95,6 +117,9 @@ export default function App() {
   const [activity, setActivity] = useState('')
   /** Set when a backup model answers because the chosen one is busy. */
   const [takeover, setTakeover] = useState('')
+  /** The AI is at work and the built-in teacher could do the same job. */
+  const [canStepIn, setCanStepIn] = useState(false)
+  const current = useRef<Job | null>(null)
 
   const settings: TutorSettings = { provider: providerId, apiKey, model, level }
   const progress: TopicProgress | null = course && topic ? (course.topics[topic] ?? null) : null
@@ -152,11 +177,21 @@ export default function App() {
     }
   }, [])
 
+  const newJob = (): Job => ({ all: new AbortController(), ai: new AbortController() })
+  const cancel = () => {
+    current.current?.all.abort()
+    current.current?.ai.abort()
+  }
+  /** Stops the AI only; the built-in teacher goes on from there. */
+  const stepIn = () => current.current?.ai.abort()
+
   /** Runs an AI request and shows how it is going. */
-  const withAi: typeof viaAi = (task) =>
-    viaAi((ai) => {
+  const withAi = <T,>(job: Job, task: (ai: Awaited<ReturnType<typeof aiTeacher>>, settings: TutorSettings) => Promise<T>): Promise<T> => {
+    const { signal } = job.ai
+    const work = viaAi((ai) => {
       ai.onUsage((dollars) => setSpent((s) => s + dollars))
       ai.onActivity((a) => {
+        if (signal.aborted) return
         if (a.kind === 'switching') {
           setTakeover(`${a.from} is busy right now, so ${a.to} is answering instead.`)
           setActivity('')
@@ -172,8 +207,10 @@ export default function App() {
                 : 'Connected. Waiting for the AI...',
         )
       })
-      return task(ai)
+      return task(ai, { ...settings, signal })
     })
+    return Promise.race([work, stopping(signal)])
+  }
 
   // Save the course shortly after it changes, and at once when the page is left.
   const flushLater = useRef(flush)
@@ -256,8 +293,10 @@ export default function App() {
   const teacher: Teacher = chosenTeacher ?? (keyLooksValid ? 'ai' : 'builtin')
   const useAi = teacher === 'ai' && keyLooksValid
   const simple = level === LEVELS[0] || level === LEVELS[1]
+  const beginner = level === LEVELS[0]
 
   const fail = (e: unknown, again: () => void) => {
+    if (e instanceof Stopped) return
     setError(message(e))
     setRetry({ again })
   }
@@ -269,15 +308,19 @@ export default function App() {
     setTakeover('')
   }
 
-  const run = async (label: string, task: () => Promise<void>, again: () => void) => {
+  const run = async (label: string, task: (job: Job, status: (text: string) => void) => Promise<void>, again: () => void) => {
     quiet()
     setBusy(label)
+    const job = newJob()
+    current.current = job
+    const { signal } = job.all
     try {
-      await task()
+      await Promise.race([task(job, (text) => !signal.aborted && setBusy(text)), stopping(signal)])
     } catch (e) {
       fail(e, again)
     } finally {
       setBusy(null)
+      setCanStepIn(false)
     }
   }
 
@@ -301,16 +344,17 @@ export default function App() {
   const openSaved = (id: string) =>
     run(
       'Opening the course...',
-      async () => {
+      async (job) => {
         const c = await loadCourse(id)
         if (!c) throw new Error('This course could not be opened.')
-        enter(c)
+        if (!job.all.signal.aborted) enter(c)
       },
       () => openSaved(id),
     )
 
   /** Starts a new course and opens it. */
-  const begin = (p: { title: string; material: Material; outline: Course['outline']; readyId?: string }) => {
+  const begin = (job: Job, p: { title: string; material: Material; outline: Course['outline']; readyId?: string }) => {
+    job.all.signal.throwIfAborted()
     const now = Date.now()
     const c: Course = { id: newId(), title: p.title, material: p.material, outline: p.outline, topics: {}, createdAt: now, updatedAt: now, ...(p.readyId && { readyId: p.readyId }) }
     enter(c)
@@ -322,7 +366,7 @@ export default function App() {
   const openReady = (id: string) => {
     const saved = courses.find((c) => c.readyId === id)
     if (saved) return openSaved(saved.id)
-    return run('Opening the course...', async () => void begin(await (await builtin()).readyPlan(id)), () => openReady(id))
+    return run('Opening the course...', async (job) => void begin(job, await (await builtin()).readyPlan(id)), () => openReady(id))
   }
 
   const start = (sources: Source[]) => {
@@ -333,42 +377,49 @@ export default function App() {
     }
     return run(
       hasLinks({ sources }) ? 'Reading your links...' : 'Planning your lessons...',
-      async () => {
+      async (job, status) => {
         const tutor = await builtin()
         const material = await applyPageRanges({ sources })
-        if (!useAi) {
-          const p = await tutor.plan(material, simple, setBusy)
+        // Ready-made courses and maths problems never need the AI.
+        const instant = await tutor.instantPlan(material)
+        if (instant || !useAi) {
+          const p = instant ?? (await tutor.plan(material, simple, status))
           const saved = p.readyId && courses.find((c) => c.readyId === p.readyId)
           if (saved) {
             const c = await loadCourse(saved.id)
-            if (c) enter(c)
+            if (c && !job.all.signal.aborted) enter(c)
           } else {
-            const c = begin(p)
+            const c = begin(job, p)
             // One lesson only: no need to choose.
             if (p.outline.topics.length === 1) await teach(p.outline.topics[0].title, { course: c })
           }
         } else {
           // Links and PDFs are read here when possible; the AI only gets what is left.
-          let ready = await tutor.readLinks(material, setBusy, false)
-          ready = await readPdfText(ready, setBusy).catch(() => ready)
-          setBusy('Planning the topics...')
+          let ready = await tutor.readLinks(material, status, false)
+          ready = await readPdfText(ready, status).catch(() => ready)
+          status('Planning the topics...')
           const headings = tutor.outlineFromHeadings(ready)
-          if (headings) begin({ title: headings.title, material: ready, outline: headings })
-          else
+          if (headings) begin(job, { title: headings.title, material: ready, outline: headings })
+          else {
+            setCanStepIn(true)
             begin(
-              await withAi(async (ai) => {
-                const all = hasLinks(ready) ? await ai.fetchLinks(settings, ready, setBusy) : ready
-                setBusy('Planning the topics...')
+              job,
+              await withAi(job, async (ai, settings) => {
+                const all = hasLinks(ready) ? await ai.fetchLinks(settings, ready, status) : ready
+                status('Planning the topics...')
                 const outline = await ai.makeOutline(settings, all)
                 return { title: outline.title, material: all, outline }
               }).catch(async (e) => {
-                const p = await tutor.plan(ready, simple, setBusy).catch(() => {
-                  throw e
+                setCanStepIn(false)
+                setActivity('')
+                const p = await tutor.plan(ready, simple, status).catch((own) => {
+                  throw e instanceof Stopped ? own : e
                 })
-                setNotice(`${message(e)} The built-in teacher planned this course instead.`)
+                if (!(e instanceof Stopped)) setNotice(`${message(e)} The built-in teacher planned this course instead.`)
                 return p
               }),
             )
+          }
         }
         setDraft([])
       },
@@ -386,25 +437,55 @@ export default function App() {
     setStage('lesson')
   }
 
+  /** Ready-made lessons get better with the app: one that is not half way through is replaced by its newest version. */
+  const refresh = async (target: Course, name: string, saved: TopicProgress) => {
+    if (saved.by !== 'ready' || (saved.index > 0 && !saved.done)) return
+    const now = await (await builtin()).instantLesson(target, name, beginner)
+    if (!now || now.by !== 'ready') return
+    const size = (p: { lesson: Lesson; more?: Page[] }) => JSON.stringify([...p.lesson.pages, ...(p.more ?? [])])
+    if (size(now) === size(saved)) return
+    changeById(target.id, (c) => ({
+      ...c,
+      topics: { ...c.topics, [name]: { ...saved, lesson: now.lesson, pages: now.lesson.pages, index: 0, more: now.more, quiz: undefined, written: Date.now() } },
+    }))
+  }
+
+  /** Adds the boards with more detail to the end of the lesson and goes there. */
+  const goDeeper = () => {
+    if (!topic) return
+    updateTopic(topic, ({ more = [], ...p }) => ({ ...p, lesson: { ...p.lesson, pages: [...p.lesson.pages, ...more] }, pages: [...p.pages, ...more], index: p.pages.length }))
+  }
+
   /** Opens a lesson, writing it first when it does not exist yet or when `again` asks for a new one from the AI. */
   const teach = async (name: string, opts: { again?: boolean; course?: Course } = {}) => {
     const target = opts.course ?? open.current
     if (!target) return
-    const job = `${target.id}|${name}`
-    if ((target.topics[name] && !opts.again) || generating.includes(job)) return openTopic(name)
+    const key = `${target.id}|${name}`
+    if (generating.includes(key)) return openTopic(name)
+    const saved = target.topics[name]
+    if (saved && !opts.again) {
+      await refresh(target, name, saved).catch(() => {})
+      return openTopic(name)
+    }
     quiet()
     setBusy(`Preparing the lesson on "${name}"...`)
-    setGenerating((all) => [...all, job])
+    setGenerating((all) => [...all, key])
+    const job = newJob()
+    current.current = job
+    const status = (text: string) => !job.all.signal.aborted && setBusy(text)
     let started = false
-    const place = (lesson: Lesson, by: TopicProgress['by']) => {
+    const place = (lesson: Lesson, by: TopicProgress['by'], more?: Page[]) => {
+      if (job.all.signal.aborted) return
       const fresh = !started
       changeById(target.id, (c) => {
         const prev = c.topics[name]
         const next: TopicProgress =
           prev && !fresh
             ? { ...prev, lesson, pages: mergePages(lesson.pages, prev.pages) }
-            : { lesson, pages: lesson.pages, index: 0, qa: [], by, written: Date.now() }
-        return { ...c, topics: { ...c.topics, [name]: next } }
+            : { lesson, pages: lesson.pages, index: 0, qa: [], by, written: Date.now(), ...(more && { more }) }
+        const listed = c.outline.topics.some((t) => t.title === name)
+        const outline = listed ? c.outline : { ...c.outline, topics: [...c.outline.topics, { title: name, description: OWN_TOPIC }] }
+        return { ...c, outline, topics: { ...c.topics, [name]: next } }
       })
       if (started) return
       started = true
@@ -414,26 +495,30 @@ export default function App() {
     }
     try {
       const tutor = await builtin()
-      const instant = opts.again ? null : await tutor.instantLesson(target, name)
-      if (instant) return place(instant.lesson, instant.by)
+      const instant = opts.again ? null : await tutor.instantLesson(target, name, beginner)
+      if (instant) return place(instant.lesson, instant.by, instant.more)
       let problem: unknown = null
       if (useAi || opts.again) {
         try {
+          setCanStepIn(!opts.again)
           return place(
-            await withAi((ai) => ai.makeLesson(settings, target.material, name, focus, (title, language, pages) => place({ title, language, pages }, 'ai'))),
+            await withAi(job, (ai, settings) =>
+              ai.makeLesson(settings, target.material, name, focus, (title, language, pages) => !job.ai.signal.aborted && place({ title, language, pages }, 'ai')),
+            ),
             'ai',
           )
         } catch (e) {
           // Keep the boards that did arrive, or the lesson there was; "Try again" writes it once more.
-          if (started || opts.again) throw e
-          problem = e
+          if (started || opts.again || job.all.signal.aborted) throw e
+          problem = e instanceof Stopped ? null : e
+          setCanStepIn(false)
           setActivity('')
           setTakeover('')
         }
       }
       try {
-        const { lesson, by } = await tutor.writeLesson(target, name, simple, setBusy)
-        place(lesson, by)
+        const { lesson, by, more } = await Promise.race([tutor.writeLesson(target, name, { simple, beginner }, status), stopping(job.all.signal)])
+        place(lesson, by, more)
         if (problem) setNotice(`${message(problem)} The built-in teacher gives this lesson instead.`)
       } catch (e) {
         throw problem ?? e
@@ -441,8 +526,11 @@ export default function App() {
     } catch (e) {
       fail(e, () => teach(name, useAi || opts.again ? { again: true } : {}))
     } finally {
-      setBusy(null)
-      setGenerating((all) => all.filter((x) => x !== job))
+      if (current.current === job) {
+        setBusy(null)
+        setCanStepIn(false)
+      }
+      setGenerating((all) => all.filter((x) => x !== key))
     }
   }
 
@@ -462,7 +550,7 @@ export default function App() {
     try {
       const own = async () => (await builtin()).answer(course, progress, question, teacher === 'builtin' && keyLooksValid)
       const page = useAi
-        ? await withAi((ai) => ai.answerQuestion(settings, course.material, progress.lesson, progress.pages[progress.index], question, progress.qa)).catch((e) => {
+        ? await withAi(newJob(), (ai, settings) => ai.answerQuestion(settings, course.material, progress.lesson, progress.pages[progress.index], question, progress.qa)).catch((e) => {
             setNotice(`${message(e)} The built-in teacher answered instead.`)
             return own()
           })
@@ -505,6 +593,49 @@ export default function App() {
       () => openQuiz(),
     )
   }
+
+  const backUp = () =>
+    run(
+      'Collecting your lessons...',
+      async (job) => {
+        flush()
+        const { makeBackup } = await import('./lib/backup')
+        const { name, blob, count } = await makeBackup()
+        if (job.all.signal.aborted) return
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = name
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(url), 10_000)
+        setNotice(`Saved ${count} ${count === 1 ? 'course' : 'courses'} as ${name}.`)
+      },
+      backUp,
+    )
+
+  const restore = (file: File) =>
+    run(
+      'Bringing your lessons back...',
+      async () => {
+        const { restoreBackup } = await import('./lib/backup')
+        const { added, kept } = await restoreBackup(await file.text())
+        setCourses(await listCourses())
+        const s = (n: number) => `${n} ${n === 1 ? 'course' : 'courses'}`
+        setNotice(added ? `Restored ${s(added)}.${kept ? ` ${s(kept)} here ${kept === 1 ? 'was' : 'were'} already up to date.` : ''}` : 'Everything in this backup is here already.')
+        window.scrollTo(0, 0)
+      },
+      () => restore(file),
+    )
+
+  // The Back button of the phone goes up one screen: quiz, lesson, topics, home.
+  const depth = STAGES.indexOf(stage)
+  useBackButton(depth + (showSettings ? 1 : 0), (to) => {
+    setShowSettings(false)
+    if (busy) cancel()
+    if (to === 0) {
+      if (stage !== 'home') goHome()
+    } else if (to < depth) setStage(STAGES[to])
+  })
 
   const upcoming = (() => {
     if (!course || !topic) return null
@@ -636,6 +767,7 @@ export default function App() {
               </p>
             )}
           </div>
+          <Backup any={courses.length > 0} busy={!!busy} onSave={backUp} onRestore={restore} />
         </section>
       )}
 
@@ -692,7 +824,11 @@ export default function App() {
             className="ask"
             onSubmit={(e) => {
               e.preventDefault()
-              if (customTopic.trim()) teach(customTopic.trim())
+              const name = customTopic.trim().replace(/\s+/g, ' ')
+              if (!name) return
+              setCustomTopic('')
+              // The same topic in other letters is not a new one.
+              teach(course.outline.topics.find((t) => t.title.toLowerCase() === name.toLowerCase())?.title ?? name)
             }}
           >
             <input
@@ -724,6 +860,7 @@ export default function App() {
           onQuiz={openQuiz}
           onDone={() => updateTopic(topic, (p) => (p.done ? p : { ...p, done: true }))}
           onNextTopic={upcoming ? () => teach(upcoming) : undefined}
+          onDeeper={progress.more?.length ? goDeeper : undefined}
           onRewrite={keyLooksValid ? () => teach(topic, { again: true }) : undefined}
           onExit={() => setStage('outline')}
           onSettings={() => setShowSettings(true)}
@@ -749,8 +886,14 @@ export default function App() {
             {activity && <p className="activity">{activity}</p>}
             {takeover && <p className="activity">{takeover}</p>}
             <small>
-              {!useAi ? 'Just a moment.' : generating.length ? 'The lesson starts as soon as the first board is ready.' : 'This can take up to a minute.'}
+              {!canStepIn ? 'Just a moment.' : generating.length ? 'The lesson starts as soon as the first board is ready.' : 'This can take up to a minute.'}
             </small>
+            <div className="loader-actions">
+              {canStepIn && <button onClick={stepIn}>Use the built-in teacher now</button>}
+              <button className="link" onClick={cancel}>
+                Cancel
+              </button>
+            </div>
           </div>
         </div>
       )}
