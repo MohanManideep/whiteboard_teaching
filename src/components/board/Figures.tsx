@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import { cleanId, type BoardElement } from '../../lib/board'
 import { compile } from '../../lib/expr'
+import { curveLabel } from '../../lib/algebra'
 import type { MarkerColor } from '../../lib/schema'
 import { MathText } from '../MathText'
 import { INK, inkName } from './ink'
@@ -410,7 +411,7 @@ export const PlotFigure = memo(function PlotFigure({ el, p }: { el: BoardElement
       <figcaption>
         {plot.paths.map((c, i) => (
           <span key={i} className={`legend ${curveP(i) >= 1 ? 'shown' : ''}`} style={{ color: INK[CURVE_INK[i % CURVE_INK.length]] }}>
-            y = {c.src.replace(/^.*=\s*/, '')}
+            <MathText text={curveLabel(c.src)} />
             {!c.d && ' (could not draw)'}
           </span>
         ))}

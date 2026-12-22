@@ -1,6 +1,6 @@
 /**
  * A tiny, safe math expression compiler for plots (no eval).
- * Supports numbers, x, + - * / ^, parentheses, implicit multiplication ("2x", "3sin(x)"),
+ * Supports numbers, x, + - * / ^ !, parentheses, |x|, sin^2(x), implicit multiplication ("2x", "3sin(x)"),
  * the functions below and the constants pi and e.
  */
 
@@ -21,6 +21,12 @@ const FUNCS: Record<string, (v: number) => number> = {
   abs: Math.abs,
   floor: Math.floor,
   ceil: Math.ceil,
+  '!': (v) => {
+    if (!Number.isInteger(v) || v < 0) return NaN
+    let out = 1
+    for (let i = 2; i <= v && isFinite(out); i++) out *= i
+    return out
+  },
 }
 const CONSTS: Record<string, number> = { pi: Math.PI, e: Math.E }
 
@@ -38,7 +44,7 @@ export type Node =
 
 function tokenize(src: string): Token[] {
   const tokens: Token[] = []
-  const s = src.replace(/\*\*/g, '^').replace(/π/g, 'pi').replace(/·|×/g, '*').replace(/−/g, '-')
+  const s = src.replace(/\*\*/g, '^').replace(/π/g, 'pi').replace(/·|×/g, '*').replace(/−/g, '-').replace(/√/g, 'sqrt').replace(/²/g, '^2').replace(/³/g, '^3')
   let i = 0
   while (i < s.length) {
     const c = s[i]
@@ -58,7 +64,7 @@ function tokenize(src: string): Token[] {
         rest = rest.slice(known.length)
       }
       i += m.length
-    } else if ('+-*/^()'.includes(c)) {
+    } else if ('+-*/^()!|'.includes(c)) {
       tokens.push({ t: 'op', v: c })
       i++
     } else throw new Error(`Unexpected "${c}"`)
@@ -71,12 +77,14 @@ export function parse(src: string): Node {
   const body = src.includes('=') ? src.slice(src.lastIndexOf('=') + 1) : src
   const tokens = tokenize(body)
   let pos = 0
+  /** Inside |...| the next bar closes it. */
+  let bars = 0
   const peek = () => tokens[pos]
   const isOp = (v: string) => peek()?.t === 'op' && peek()!.v === v
 
   const startsPrimary = () => {
     const t = peek()
-    return !!t && (t.t === 'num' || t.t === 'id' || (t.t === 'op' && t.v === '('))
+    return !!t && (t.t === 'num' || t.t === 'id' || (t.t === 'op' && (t.v === '(' || (t.v === '|' && !bars))))
   }
 
   function expr(): Node {
@@ -89,11 +97,13 @@ export function parse(src: string): Node {
   }
   function term(): Node {
     let left = unary()
+    // The minus in "-2x" belongs to the whole product.
+    const join = (op: '*' | '/', b: Node): Node => (left.k === 'neg' ? { k: 'neg', a: { k: 'bin', op, a: left.a, b } } : { k: 'bin', op, a: left, b })
     for (;;) {
       if (isOp('*') || isOp('/')) {
         const op = tokens[pos++].v as '*' | '/'
-        left = { k: 'bin', op, a: left, b: unary() }
-      } else if (startsPrimary()) left = { k: 'bin', op: '*', a: left, b: power() }
+        left = join(op, unary())
+      } else if (startsPrimary()) left = join('*', power())
       else return left
     }
   }
@@ -109,7 +119,11 @@ export function parse(src: string): Node {
     return power()
   }
   function power(): Node {
-    const base = primary()
+    let base = primary()
+    while (isOp('!')) {
+      pos++
+      base = { k: 'call', fn: '!', a: base }
+    }
     if (isOp('^')) {
       pos++
       return { k: 'bin', op: '^', a: base, b: unary() }
@@ -126,9 +140,23 @@ export function parse(src: string): Node {
       pos++
       return inner
     }
+    if (t.t === 'op' && t.v === '|') {
+      bars++
+      const inner = expr()
+      if (!isOp('|')) throw new Error('Missing |')
+      bars--
+      pos++
+      return { k: 'call', fn: 'abs', a: inner }
+    }
     if (t.t === 'id') {
       if (t.v === 'x') return { k: 'x' }
       if (t.v in CONSTS) return { k: 'const', name: t.v }
+      // "sin^2(x)" means sin(x) squared.
+      const next = tokens[pos + 1]
+      if (isOp('^') && next?.t === 'num' && tokens[pos + 2]) {
+        pos += 2
+        return { k: 'bin', op: '^', a: { k: 'call', fn: t.v, a: isOp('(') ? primary() : power() }, b: { k: 'num', v: next.v } }
+      }
       return { k: 'call', fn: t.v, a: isOp('(') ? primary() : power() }
     }
     throw new Error(`Unexpected "${t.v}"`)

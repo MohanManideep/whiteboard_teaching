@@ -5,7 +5,7 @@ import type { Lesson, Outline, Page } from '../schema'
 import { answerBoard, answerFromText, unknownBoard } from './answer'
 import { findSections, planTopics, readMaterial, type Section } from './doc'
 import { buildLesson } from './lesson'
-import { solve } from './solver'
+import { looksLikeMaths, solve } from './solver'
 import { sentences } from './text'
 import { articleSource, findArticle, lookUp, readLink } from './wiki'
 
@@ -68,6 +68,9 @@ const toOutline = (title: string, topics: { title: string; description: string }
 
 const TOO_LITTLE = 'There is too little text in this to teach from. Add some more notes, or try a topic instead.'
 
+const cannotSolve = (problem: string) =>
+  `I can see that "${problem}" is a maths problem, but the built-in teacher cannot work out this kind yet. It can do sums, fractions, equations, inequalities, two equations with x and y, derivatives, integrals and graphs. Try writing it another way, or use an AI teacher.`
+
 /** Turns what the learner gave into a course. */
 export async function plan(given: Material, simple: boolean, onStatus: Status): Promise<Plan> {
   const only = given.sources.length === 1 ? given.sources[0] : null
@@ -81,6 +84,7 @@ export async function plan(given: Material, simple: boolean, onStatus: Status): 
         material: given,
         outline: { title: solved.title, summary: 'Worked out step by step.', topics: [{ title: only.name, description: solved.quiz?.summary[0] ?? '' }] },
       }
+    if (looksLikeMaths(only.name)) throw new Error(cannotSolve(only.name))
   }
   const linked = await readLinks(given, onStatus, true)
   const sources: Source[] = []
@@ -128,6 +132,7 @@ export async function writeLesson(course: Course, topic: string, simple: boolean
   if (planned) throw new Error(TOO_LITTLE)
   const ready = matchReady(topic)
   if (ready) return { lesson: (await ready.load())[0].lesson, by: 'ready' }
+  if (looksLikeMaths(topic)) throw new Error(cannotSolve(topic))
   onStatus(`Looking up "${topic}" on Wikipedia...`)
   const article = readMaterial({ sources: [articleSource(await findArticle(topic, simple))] })
   // The opening parts of an article explain what the thing is.
