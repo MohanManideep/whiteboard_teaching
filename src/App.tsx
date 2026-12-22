@@ -65,7 +65,7 @@ export default function App() {
   const [apiKey, setApiKey] = useState(initialKey.key)
   const [remember, setRemember] = useState(initialKey.remember)
   const [model, setModel] = useState<string>(() => loadModel(providerId))
-  const [teacher, setTeacher] = useState<Teacher>(prefs.teacher ?? 'builtin')
+  const [chosenTeacher, setTeacher] = useState<Teacher | undefined>(prefs.teacher)
   const [level, setLevel] = useState<string>(prefs.level ?? LEVELS[0])
   const [voiceName, setVoiceName] = useState<string | undefined>(prefs.voiceName)
   const [aiVoicePref, setAiVoicePref] = useState<string | undefined>(prefs.aiVoice)
@@ -207,6 +207,8 @@ export default function App() {
   }, [showSettings])
 
   const updateSettings = (next: Partial<SettingsValue>) => {
+    // Keep the AI fields in view while the key or provider is being changed.
+    if ((next.apiKey !== undefined || next.provider) && !next.teacher) setTeacher(teacher)
     if (next.teacher) {
       setTeacher(next.teacher)
       savePrefs({ teacher: next.teacher })
@@ -250,6 +252,8 @@ export default function App() {
   }
 
   const keyLooksValid = providerInfo(providerId).looksValid(apiKey) && !!model
+  // With a key the AI writes the lessons, unless the learner chose otherwise.
+  const teacher: Teacher = chosenTeacher ?? (keyLooksValid ? 'ai' : 'builtin')
   const useAi = teacher === 'ai' && keyLooksValid
   const simple = level === LEVELS[0] || level === LEVELS[1]
 
@@ -586,7 +590,7 @@ export default function App() {
         <section className="setup">
           <div className="hero">
             <h1>Learn anything on a whiteboard</h1>
-            <p>Pick a topic or bring your own slides and notes. The teacher explains it step by step, writing and drawing as it goes. No account, no key.</p>
+            <p>Pick a topic or bring your own slides and notes. The teacher explains it step by step, writing and drawing as it goes.</p>
           </div>
           <Library
             courses={courses}

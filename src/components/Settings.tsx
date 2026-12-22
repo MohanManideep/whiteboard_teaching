@@ -7,8 +7,8 @@ import { AI_VOICES } from '../lib/voice'
 export const LEVELS = ['complete beginner', 'high school student', 'university student', 'professional'] as const
 
 const TEACHERS: { id: Teacher; name: string; about: string }[] = [
-  { id: 'builtin', name: 'Built-in teacher', about: 'Free, no key. Teaches from your files, Wikipedia and ready-made lessons.' },
-  { id: 'ai', name: 'AI teacher', about: 'Uses your own Anthropic, OpenAI or Gemini key. Better at open questions.' },
+  { id: 'builtin', name: 'Built-in teacher', about: 'Free, no key. Short lessons from your files, Wikipedia and ready-made ones.' },
+  { id: 'ai', name: 'AI teacher', about: 'Detailed lessons, each written once with your own key and then kept. Replays, checks and quizzes use no AI.' },
 ]
 
 export interface SettingsValue {

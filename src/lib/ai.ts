@@ -106,6 +106,19 @@ Teach like a great teacher, not a narrator:
 - A board may end with one quick multiple-choice check question. Give 3 or 4 short options, the index of the right one, and why it is right. Vary which option is right. If a board has no question, leave "check" and "why" empty, "options" empty and "answer" 0.
 - Diagrams are tiny and simple, like a teacher's quick sketch: a few circles, boxes, arrows, lines and short labels, inside a 400 by 300 box, leaving the edges free.`
 
+/** What makes a lesson clear and complete. A lesson is written once and then kept, so it may take its time. */
+const DEPTH = `This lesson is written once and kept, so make it complete: afterwards the learner should be able to explain the topic to a friend and use it. Clear and detailed, never rushed:
+- Plan 8 to 12 boards, one idea per board, each with 7 to 12 beats. A very small topic may need fewer; never pad or repeat.
+- Order: a hook from everyday life; the big picture in plain words; what the learner needs to know first; the core ideas one at a time; how and why it works, step by step; a full worked example; a second, harder example or a real use; the usual mistakes and mix-ups; a recap board.
+- Explain every new word in plain language the moment you first use it. Use no term, symbol or abbreviation you have not explained.
+- For every fact, also say why it is so or how we know. Never leave a step out: if a learner could ask "but why?" or "where did that come from?", answer it before moving on.
+- Go from concrete to abstract: first an example or picture, then the general rule, then the formula. For a formula, explain each symbol, then put real numbers in and work it out line by line.
+- Give each hard idea a second explanation from another angle, such as an analogy, and say where the analogy stops being true.
+- Draw on most boards: a diagram built up piece by piece, or a graph.
+- Say how each board connects to the one before.
+- Be accurate. Leave out anything you are not sure of, and say when something is simplified.
+- Fit the learner's level: simpler words and more examples for a beginner, more precision and detail for a university student or professional.`
+
 function client(apiKey: string): Anthropic {
   // The key stays in this browser and is sent only to Anthropic's API.
   return new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 })
@@ -240,8 +253,8 @@ export function makeOutline(settings: TutorSettings, material: Material): Promis
     settings,
     material,
     isTopicOnly(material)
-      ? 'Plan a short course on this. Split it into teachable topics, in learning order. Return the outline.'
-      : 'Split this material into teachable topics, in learning order. Return the outline.',
+      ? 'Plan a course on this. Split it into topics in learning order, from the basics up, leaving no gaps. Make each topic narrow enough to be explained in depth in one lesson. Return the outline.'
+      : 'Split this material into topics, in learning order, covering everything important in it. Make each topic narrow enough to be explained in depth in one lesson. Return the outline.',
     OutlineSchema,
   )
 }
@@ -259,8 +272,8 @@ export async function makeLesson(
 ): Promise<Lesson> {
   const extra = focus.trim() ? `\nThe learner especially wants: ${focus.trim()}` : ''
   const instruction =
-    `Teach this topic at the whiteboard: "${topic}".${extra}\n\n${BOARD_RULES}\n\n` +
-    'Plan 3 to 6 boards: start with a hook (a question or an everyday situation), then the core idea, how it works, an example, and a short recap board. Put a check question on 2 or 3 of the boards. Finish with the quiz: 4 to 6 multiple-choice questions and the key takeaways. Return the lesson.'
+    `Teach this topic at the whiteboard: "${topic}".${extra}\n\n${BOARD_RULES}\n\n${DEPTH}\n\n` +
+    'Put a check question on about every second board. It should test understanding, not memory. Finish with the quiz: 6 to 8 multiple-choice questions, some of them applying the idea to a new situation, and the key takeaways. Return the lesson.'
   let shown = 0
   const onJson = (json: string) => {
     let partial: Partial<Lesson> | undefined
@@ -283,7 +296,7 @@ export async function makeLesson(
   }
   const stream = client(settings.apiKey).beta.messages.stream({
     model: settings.model,
-    max_tokens: 32000,
+    max_tokens: 64000,
     system: SYSTEM,
     messages: baseMessages(settings, material, [], instruction),
     output_config: { effort: 'medium', format: betaZodOutputFormat(LessonSchema) },

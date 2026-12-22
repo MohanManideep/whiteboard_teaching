@@ -65,7 +65,7 @@ export const BeatSchema = z.object({
 
 export const PageSchema = z.object({
   title: z.string().describe('Short name of this board, 2 to 6 words.'),
-  beats: z.array(BeatSchema).describe('The beats of this board in order, usually 5 to 10. The first beat writes the title.'),
+  beats: z.array(BeatSchema).describe('The beats of this board in order, usually 7 to 12. The first beat writes the title.'),
   check: z
     .string()
     .describe('Optional quick multiple-choice question after this board, to check understanding. Empty string if none.'),
@@ -84,14 +84,14 @@ export const QuizSchema = z.object({
         explanation: z.string().describe('One or two sentences on why that answer is right.'),
       }),
     )
-    .describe('4 to 6 multiple-choice questions that test understanding, not just recall.'),
-  summary: z.array(z.string()).describe('3 to 6 short key takeaways from the lesson.'),
+    .describe('6 to 8 multiple-choice questions that test understanding, not just recall.'),
+  summary: z.array(z.string()).describe('4 to 8 short key takeaways from the lesson.'),
 })
 
 export const LessonSchema = z.object({
   title: z.string(),
   language: z.string().describe('BCP 47 code of the language you teach in, e.g. "en", "de", "hi".'),
-  pages: z.array(PageSchema).describe('3 to 6 boards that build on each other.'),
+  pages: z.array(PageSchema).describe('The boards of the lesson, building on each other.'),
   quiz: QuizSchema.describe('A short quiz for the end of the lesson. Vary which option is correct.'),
 })
 
@@ -105,7 +105,7 @@ export const OutlineSchema = z.object({
         description: z.string().describe('One sentence on what this topic teaches.'),
       }),
     )
-    .describe('3 to 10 topics, in a sensible learning order.'),
+    .describe('4 to 12 topics, in a sensible learning order.'),
 })
 
 export type Action = z.infer<typeof ActionSchema>

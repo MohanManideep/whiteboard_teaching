@@ -6,9 +6,11 @@ Give it a topic, your slides, notes or web links, and a teacher explains it to y
 
 ## Two teachers
 
-| | Built-in teacher (default) | AI teacher (optional) |
+| | Built-in teacher (without a key) | AI teacher (with a key) |
 |---|---|---|
 | Needs | nothing | your own API key |
+| Lessons | short, from what the text says | detailed: reasons, worked examples, common mistakes |
+| AI requests | none | one per lesson, which is then kept |
 | Teaches from | your files, Wikipedia, ready-made lessons, worked maths | your files and the AI's knowledge |
 | Cost | free | paid to the AI provider (Gemini has a free tier) |
 | Questions | answered from the lesson, by calculating, or from Wikipedia | answered freely |

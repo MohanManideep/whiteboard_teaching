@@ -713,6 +713,7 @@ export function LessonPlayer({
                   <button className="primary" onClick={onQuiz}>
                     {progress.quizScore ? 'Review the quiz' : 'Take the quiz'}
                   </button>
+                  {onRewrite && progress.by === 'builtin' && <button onClick={onRewrite}>Explain it in more depth with AI</button>}
                   {onNextTopic && <button onClick={onNextTopic}>Next topic</button>}
                   <button onClick={() => goTo(0)}>Watch again</button>
                   <button onClick={onExit}>All topics</button>
