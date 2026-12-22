@@ -5,16 +5,12 @@ import type { z } from 'zod/v4'
 import { isTopicOnly, materialBlocks, type Material, type Source } from './material'
 import { callOther, provider, ProviderError, testOtherKey, type Activity, type ProviderId, type Turn } from './providers'
 import {
-  GradeSchema,
   LessonSchema,
   OutlineSchema,
   PageSchema,
-  QuizSchema,
-  type Grade,
   type Lesson,
   type Outline,
   type Page,
-  type Quiz,
 } from './schema'
 
 import type * as Beta from "@anthropic-ai/sdk/resources/beta/messages/messages"
@@ -107,6 +103,7 @@ Teach like a great teacher, not a narrator:
 - Use a tiny worked example with real numbers when it helps.
 - Speak naturally and warmly, in short sentences, like talking to one student. Sometimes ask a question and then answer it. Say math in words (say "x squared"), never LaTeX.
 - Keep every board uncluttered: the title, at most 6 short notes or formulas, and at most one diagram or graph. Start a new board when the idea changes.
+- A board may end with one quick multiple-choice check question. Give 3 or 4 short options, the index of the right one, and why it is right. Vary which option is right. If a board has no question, leave "check" and "why" empty, "options" empty and "answer" 0.
 - Diagrams are tiny and simple, like a teacher's quick sketch: a few circles, boxes, arrows, lines and short labels, inside a 400 by 300 box, leaving the edges free.`
 
 function client(apiKey: string): Anthropic {
@@ -263,7 +260,7 @@ export async function makeLesson(
   const extra = focus.trim() ? `\nThe learner especially wants: ${focus.trim()}` : ''
   const instruction =
     `Teach this topic at the whiteboard: "${topic}".${extra}\n\n${BOARD_RULES}\n\n` +
-    'Plan 3 to 6 boards: start with a hook (a question or an everyday situation), then the core idea, how it works, an example, and a short recap board. Return the lesson.'
+    'Plan 3 to 6 boards: start with a hook (a question or an everyday situation), then the core idea, how it works, an example, and a short recap board. Put a check question on 2 or 3 of the boards. Finish with the quiz: 4 to 6 multiple-choice questions and the key takeaways. Return the lesson.'
   let shown = 0
   const onJson = (json: string) => {
     let partial: Partial<Lesson> | undefined
@@ -274,14 +271,15 @@ export async function makeLesson(
     }
     const pages = partial?.pages ?? []
     // Every board except the last is complete once a later one has started.
-    const done = pages.slice(0, -1).filter((p) => PageSchema.safeParse(p).success)
+    const finished = partial?.quiz ? pages : pages.slice(0, -1)
+    const done = finished.filter((p) => PageSchema.safeParse(p).success)
     if (done.length > shown) {
       shown = done.length
-      onPages(partial?.title ?? topic, partial?.language ?? 'en', done)
+      onPages(partial?.title ?? topic, partial?.language ?? 'en', done.map(tidyPage))
     }
   }
   if (settings.provider !== 'anthropic') {
-    return askOther(settings, material, instruction, LessonSchema, [], onJson, 'medium')
+    return tidy(await askOther(settings, material, instruction, LessonSchema, [], onJson, 'medium'))
   }
   const stream = client(settings.apiKey).beta.messages.stream({
     model: settings.model,
@@ -300,8 +298,17 @@ export async function makeLesson(
   recordUsage(message.model, message.usage)
   checkStop(message.stop_reason)
   if (!message.parsed_output) throw new Error('The AI returned an answer in an unexpected format. Please try again.')
-  return message.parsed_output as Lesson
+  return tidy(message.parsed_output as Lesson)
 }
+
+/** Drops check and quiz questions that cannot be answered, for example without options. */
+const usable = (options: string[] | undefined, answer: number | undefined) => !!options && options.length >= 2 && answer !== undefined && answer >= 0 && answer < options.length
+const tidyPage = (p: Page): Page => (!p.check.trim() || usable(p.options, p.answer) ? p : { ...p, check: '', options: [], answer: 0, why: '' })
+const tidy = (l: Lesson): Lesson => ({
+  ...l,
+  pages: l.pages.map(tidyPage),
+  quiz: l.quiz && { ...l.quiz, questions: l.quiz.questions.filter((q) => usable(q.options, q.answer)) },
+})
 
 /** What the board says and shows, as plain text for follow-up requests. */
 export function pageText(page: Page): string {
@@ -338,38 +345,12 @@ export function answerQuestion(
     settings,
     material,
     `${lessonContext(lesson, current)}\n\nThe learner raises a hand and asks: "${question}"\n\n${BOARD_RULES}\n\n` +
-      'Answer on one new board of 3 to 7 beats: title first, explain with your voice, draw or point when it helps, and end by linking back to the lesson. Return the board.',
+      'Answer on one new board of 3 to 7 beats: title first, explain with your voice, draw or point when it helps, and end by linking back to the lesson. No check question. Return the board.',
     PageSchema,
     history,
   )
 }
 
-export function gradeAnswer(
-  settings: TutorSettings,
-  material: Material,
-  lesson: Lesson,
-  current: Page,
-  answer: string,
-): Promise<Grade> {
-  return ask(
-    settings,
-    material,
-    `${lessonContext(lesson, current)}\n\nYou asked the class: "${current.check}"\nThe learner answered: "${answer}"\n\n${BOARD_RULES}\n\n` +
-      'Grade the answer kindly but honestly. Then give feedback on one short board of 2 to 5 beats: say whether it is right, explain the correct idea, and write or draw it if that helps.',
-    GradeSchema,
-  )
-}
-
-export function makeQuiz(settings: TutorSettings, material: Material, lesson: Lesson): Promise<Quiz> {
-  return ask(
-    settings,
-    material,
-    `The learner just finished the lesson "${lesson.title}". The boards were:\n` +
-      lesson.pages.map((p) => `- ${p.title}: ${pageText(p)}`).join('\n') +
-      `\nWrite a short end-of-lesson quiz and the key takeaways, in the lesson's language (${lesson.language || 'en'}). Vary which option is correct.`,
-    QuizSchema,
-  )
-}
 /** When Google's daily free quota resets (midnight in California), in the learner's own time. */
 function quotaResetTime(): string {
   const now = new Date()

@@ -1,12 +1,18 @@
 import { useState } from 'react'
-import { friendlyError, testKey } from '../lib/ai'
 import { provider, PROVIDERS, type ProviderId } from '../lib/providers'
 import { speechSupported, useVoices } from '../lib/speech'
+import type { Teacher } from '../lib/storage'
 import { AI_VOICES } from '../lib/voice'
 
 export const LEVELS = ['complete beginner', 'high school student', 'university student', 'professional'] as const
 
+const TEACHERS: { id: Teacher; name: string; about: string }[] = [
+  { id: 'builtin', name: 'Built-in teacher', about: 'Free, no key. Teaches from your files, Wikipedia and ready-made lessons.' },
+  { id: 'ai', name: 'AI teacher', about: 'Uses your own Anthropic, OpenAI or Gemini key. Better at open questions.' },
+]
+
 export interface SettingsValue {
+  teacher: Teacher
   provider: ProviderId
   apiKey: string
   remember: boolean
@@ -25,7 +31,7 @@ interface Props extends SettingsValue {
   showVoice?: boolean
 }
 
-export function Settings({ provider: providerId, apiKey, remember, model, level, voiceName, aiVoice, voiceKey, onChange, showVoice }: Props) {
+export function Settings({ teacher, provider: providerId, apiKey, remember, model, level, voiceName, aiVoice, voiceKey, onChange, showVoice }: Props) {
   const info = provider(providerId)
   const known = info.models.some((m) => m.id === model)
   const [custom, setCustom] = useState(!known)
@@ -37,10 +43,13 @@ export function Settings({ provider: providerId, apiKey, remember, model, level,
     setTesting(true)
     setCheck(null)
     try {
-      await testKey(providerId, apiKey, model)
-      setCheck({ ok: true, text: 'Key works.' })
-    } catch (e) {
-      setCheck({ ok: false, text: friendlyError(e) })
+      const { friendlyError, testKey } = await import('../lib/ai')
+      await testKey(providerId, apiKey, model).then(
+        () => setCheck({ ok: true, text: 'Key works.' }),
+        (e) => setCheck({ ok: false, text: friendlyError(e) }),
+      )
+    } catch {
+      setCheck({ ok: false, text: 'Could not check the key. Are you online?' })
     } finally {
       setTesting(false)
     }
@@ -48,6 +57,19 @@ export function Settings({ provider: providerId, apiKey, remember, model, level,
 
   return (
     <div className="settings">
+      <div className="teachers" role="radiogroup" aria-label="Teacher">
+        {TEACHERS.map((t) => (
+          <label key={t.id} className={`teacher ${teacher === t.id ? 'on' : ''}`}>
+            <input type="radio" name={`teacher-${showVoice ? 'settings' : 'home'}`} checked={teacher === t.id} onChange={() => onChange({ teacher: t.id })} />
+            <span>
+              <strong>{t.name}</strong>
+              <small>{t.about}</small>
+            </span>
+          </label>
+        ))}
+      </div>
+      {teacher === 'ai' && (
+        <>
       <label className="field">
         <span>AI provider</span>
         <select
@@ -101,7 +123,6 @@ export function Settings({ provider: providerId, apiKey, remember, model, level,
         <input type="checkbox" checked={remember} onChange={(e) => onChange({ remember: e.target.checked })} />
         Remember the key on this device
       </label>
-      <div className="row">
         <label className="field">
           <span>AI model</span>
           <select
@@ -131,6 +152,8 @@ export function Settings({ provider: providerId, apiKey, remember, model, level,
             />
           )}
         </label>
+        </>
+      )}
         <label className="field">
           <span>Teach me as a</span>
           <select value={level} onChange={(e) => onChange({ level: e.target.value })}>
@@ -141,7 +164,6 @@ export function Settings({ provider: providerId, apiKey, remember, model, level,
             ))}
           </select>
         </label>
-      </div>
       {showVoice && (
         <label className="field">
           <span>Teacher's voice</span>
@@ -171,7 +193,7 @@ export function Settings({ provider: providerId, apiKey, remember, model, level,
               ))}
             </optgroup>
           </select>
-          {aiVoice && providerId !== 'gemini' && (
+          {aiVoice && (providerId !== 'gemini' || teacher === 'builtin') && (
             <input
               type="password"
               autoComplete="off"

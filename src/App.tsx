@@ -1,20 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { TutorSettings } from './lib/ai'
 import {
-  answerQuestion,
-  fetchLinks,
-  friendlyError,
-  gradeAnswer,
-  makeLesson,
-  makeOutline,
-  makeQuiz,
-  onActivity,
-  onUsage,
-  type TutorSettings,
-} from './lib/ai'
-import {
+  changeCourse,
   deleteCourse,
   lastCourseId,
+  light,
   listCourses,
+  loadCourse,
   newId,
   rememberLastCourse,
   saveCourse,
@@ -22,13 +14,14 @@ import {
   type LessonPage,
   type TopicProgress,
 } from './lib/library'
-import { applyPageRanges, hasLinks, MAX_PAGES, materialBytes, materialTitle, parseRange, type Source } from './lib/material'
+import { applyPageRanges, hasLinks, MAX_PAGES, materialBytes, materialTitle, parseRange, readPdfText, type Material, type Source } from './lib/material'
 import { provider as providerInfo, type ProviderId } from './lib/providers'
 import type { Lesson, Page } from './lib/schema'
-import { loadKey, loadModel, loadPrefs, loadProvider, saveKey, saveModel, savePrefs, saveProvider } from './lib/storage'
+import { loadKey, loadModel, loadPrefs, loadProvider, saveKey, saveModel, savePrefs, saveProvider, type Teacher } from './lib/storage'
 import { Library } from './components/Library'
 import { LessonPlayer } from './components/LessonPlayer'
 import { QuizView } from './components/QuizView'
+import { ReadyMade } from './components/ReadyMade'
 import { LEVELS, Settings, type SettingsValue } from './components/Settings'
 import { Upload } from './components/Upload'
 import { DEFAULT_AI_VOICE } from './lib/voice'
@@ -37,6 +30,34 @@ type Stage = 'home' | 'outline' | 'lesson' | 'quiz'
 
 const BIG_MATERIAL = 5 * 1024 * 1024
 
+/** The built-in teacher and the AI teacher are loaded when they are first needed. */
+const builtin = () => import('./lib/teacher/tutor')
+const aiTeacher = () => import('./lib/ai')
+
+/** Set when an error came from the AI service, so its message can be explained. */
+class AiFailure extends Error {}
+
+/** Runs an AI request; its errors come back in plain words. */
+async function viaAi<T>(task: (ai: Awaited<ReturnType<typeof aiTeacher>>) => Promise<T>): Promise<T> {
+  let ai
+  try {
+    ai = await aiTeacher()
+  } catch {
+    throw new AiFailure('The AI teacher could not be loaded. Check your internet connection.')
+  }
+  try {
+    return await task(ai)
+  } catch (e) {
+    throw new AiFailure(ai.friendlyError(e))
+  }
+}
+
+const message = (e: unknown) => {
+  if (!(e instanceof Error) || !e.message) return 'Something went wrong. Please try again.'
+  if (/dynamically imported module|importing a module script|module script failed/i.test(e.message)) return 'Part of the app could not be loaded. Check your internet connection and reload the page.'
+  return e.message
+}
+
 export default function App() {
   const prefs = loadPrefs()
   const [providerId, setProviderId] = useState<ProviderId>(loadProvider)
@@ -44,6 +65,7 @@ export default function App() {
   const [apiKey, setApiKey] = useState(initialKey.key)
   const [remember, setRemember] = useState(initialKey.remember)
   const [model, setModel] = useState<string>(() => loadModel(providerId))
+  const [teacher, setTeacher] = useState<Teacher>(prefs.teacher ?? 'builtin')
   const [level, setLevel] = useState<string>(prefs.level ?? LEVELS[0])
   const [voiceName, setVoiceName] = useState<string | undefined>(prefs.voiceName)
   const [aiVoicePref, setAiVoicePref] = useState<string | undefined>(prefs.aiVoice)
@@ -62,9 +84,12 @@ export default function App() {
   const [customTopic, setCustomTopic] = useState('')
 
   const [busy, setBusy] = useState<string | null>(null)
-  const [generating, setGenerating] = useState(false)
+  /** Lessons that are being written right now, as courseId|topic. */
+  const [generating, setGenerating] = useState<string[]>([])
   const [asking, setAsking] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Something to know that is not a problem, such as the built-in teacher stepping in. */
+  const [notice, setNotice] = useState('')
   const [retry, setRetry] = useState<{ again: () => void } | null>(null)
   const [spent, setSpent] = useState(0)
   const [activity, setActivity] = useState('')
@@ -74,50 +99,118 @@ export default function App() {
   const settings: TutorSettings = { provider: providerId, apiKey, model, level }
   const progress: TopicProgress | null = course && topic ? (course.topics[topic] ?? null) : null
 
+  /** The course on screen, for work that finishes later. */
+  const open = useRef<Course | null>(null)
+  /** A changed course that is not stored yet. */
+  const unsaved = useRef<Course | null>(null)
+
+  const flush = () => {
+    const c = unsaved.current
+    if (!c) return
+    unsaved.current = null
+    listFirst(c)
+    saveCourse(c).then((ok) => {
+      if (!ok) setNotice('This browser could not save your progress. Its storage may be full or turned off.')
+    })
+  }
+  const listFirst = (c: Course) =>
+    setCourses((all) => [{ ...c, material: light(c.material), updatedAt: Date.now() }, ...all.filter((x) => x.id !== c.id)])
+
+  /** Shows a course without counting that as a change. */
+  const show = (c: Course | null) => {
+    flush()
+    open.current = c
+    setCourse(c)
+  }
+
+  /** Changes a course, whether it is still on screen or not. */
+  const changeById = (id: string, change: (c: Course) => Course) => {
+    if (open.current?.id === id) {
+      const next = change(open.current)
+      if (next === open.current) return
+      open.current = next
+      unsaved.current = next
+      setCourse(next)
+    } else changeCourse(id, change).then((c) => c && listFirst(c)).catch(() => {})
+  }
+
   // Load the saved library, and reopen the last course after a page refresh.
   useEffect(() => {
-    listCourses().then((all) => {
-      setCourses(all)
-      const last = all.find((c) => c.id === lastCourseId())
-      if (last) {
+    let gone = false
+    ;(async () => {
+      setCourses(await listCourses())
+      const id = lastCourseId()
+      const last = id ? await loadCourse(id).catch(() => null) : null
+      if (last && !gone && !open.current) {
+        open.current = last
         setCourse(last)
         setStage('outline')
       }
-    })
-    onUsage((dollars) => setSpent((s) => s + dollars))
-    onActivity((a) => {
-      if (a.kind === 'switching') {
-        setTakeover(`${a.from} is busy right now, so ${a.to} is answering instead.`)
-        setActivity('')
-        return
-      }
-      setActivity(
-        a.kind === 'thinking'
-          ? 'The AI is thinking...'
-          : a.kind === 'writing'
-            ? `Writing... (${a.chars} characters so far)`
-            : a.kind === 'retrying'
-              ? `The AI service is busy. Trying again${a.of > 1 ? ` (${a.attempt} of ${a.of})` : ''}...`
-              : 'Connected. Waiting for the AI...',
-      )
-    })
+    })()
     return () => {
-      onUsage(null)
-      onActivity(null)
+      gone = true
     }
   }, [])
 
-  // Save the course whenever it changes.
+  /** Runs an AI request and shows how it is going. */
+  const withAi: typeof viaAi = (task) =>
+    viaAi((ai) => {
+      ai.onUsage((dollars) => setSpent((s) => s + dollars))
+      ai.onActivity((a) => {
+        if (a.kind === 'switching') {
+          setTakeover(`${a.from} is busy right now, so ${a.to} is answering instead.`)
+          setActivity('')
+          return
+        }
+        setActivity(
+          a.kind === 'thinking'
+            ? 'The AI is thinking...'
+            : a.kind === 'writing'
+              ? `Writing... (${a.chars} characters so far)`
+              : a.kind === 'retrying'
+                ? `The AI service is busy. Trying again${a.of > 1 ? ` (${a.attempt} of ${a.of})` : ''}...`
+                : 'Connected. Waiting for the AI...',
+        )
+      })
+      return task(ai)
+    })
+
+  // Save the course shortly after it changes, and at once when the page is left.
+  const flushLater = useRef(flush)
   useEffect(() => {
-    if (!course) return
-    const t = setTimeout(() => {
-      saveCourse(course)
-      setCourses((all) => [course, ...all.filter((c) => c.id !== course.id)])
-    }, 300)
+    flushLater.current = flush
+  })
+  useEffect(() => {
+    if (!unsaved.current) return
+    const t = setTimeout(() => flushLater.current(), 300)
     return () => clearTimeout(t)
   }, [course])
+  useEffect(() => {
+    const leave = () => {
+      if (document.visibilityState === 'hidden') flushLater.current()
+    }
+    const go = () => flushLater.current()
+    document.addEventListener('visibilitychange', leave)
+    window.addEventListener('pagehide', go)
+    return () => {
+      document.removeEventListener('visibilitychange', leave)
+      window.removeEventListener('pagehide', go)
+    }
+  }, [])
+
+  // Escape closes the settings.
+  useEffect(() => {
+    if (!showSettings) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setShowSettings(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [showSettings])
 
   const updateSettings = (next: Partial<SettingsValue>) => {
+    if (next.teacher) {
+      setTeacher(next.teacher)
+      savePrefs({ teacher: next.teacher })
+    }
     if (next.provider && next.provider !== providerId) {
       setSavedGeminiKey(loadKey('gemini').key)
       const k = loadKey(next.provider)
@@ -156,15 +249,24 @@ export default function App() {
     }
   }
 
+  const keyLooksValid = providerInfo(providerId).looksValid(apiKey) && !!model
+  const useAi = teacher === 'ai' && keyLooksValid
+  const simple = level === LEVELS[0] || level === LEVELS[1]
+
   const fail = (e: unknown, again: () => void) => {
-    setError(friendlyError(e))
+    setError(message(e))
     setRetry({ again })
+  }
+  const quiet = () => {
+    setError(null)
+    setRetry(null)
+    setNotice('')
+    setActivity('')
+    setTakeover('')
   }
 
   const run = async (label: string, task: () => Promise<void>, again: () => void) => {
-    setError(null)
-    setActivity('')
-    setTakeover('')
+    quiet()
     setBusy(label)
     try {
       await task()
@@ -175,81 +277,168 @@ export default function App() {
     }
   }
 
-  const openCourse = (c: Course | null, next: Stage = 'outline') => {
-    setCourse(c)
-    rememberLastCourse(c?.id ?? null)
+  const goHome = () => {
+    show(null)
+    rememberLastCourse(null)
     setTopic(null)
-    setStage(c ? next : 'home')
+    setStage('home')
   }
 
-  const updateTopic = (key: string, change: (p: TopicProgress) => TopicProgress) =>
-    setCourse((c) => (c && c.topics[key] ? { ...c, topics: { ...c.topics, [key]: change(c.topics[key]) } } : c))
+  const enter = (c: Course) => {
+    show(c)
+    rememberLastCourse(c.id)
+    setTopic(null)
+    setFocus('')
+    setCustomTopic('')
+    setStage('outline')
+    window.scrollTo(0, 0)
+  }
 
-  const start = () =>
+  const openSaved = (id: string) =>
     run(
-      hasLinks({ sources: draft }) ? 'Reading your links...' : 'Reading your material and planning the topics...',
+      'Opening the course...',
       async () => {
-        let material = await applyPageRanges({ sources: draft })
-        if (hasLinks(material)) material = await fetchLinks(settings, material, (s) => setBusy(s))
-        setBusy('Planning the topics...')
-        const outline = await makeOutline(settings, material)
-        const now = Date.now()
-        openCourse({ id: newId(), title: outline.title, material, outline, topics: {}, createdAt: now, updatedAt: now })
-        setDraft([])
+        const c = await loadCourse(id)
+        if (!c) throw new Error('This course could not be opened.')
+        enter(c)
       },
-      () => start(),
+      () => openSaved(id),
     )
 
-  const teach = async (name: string, regenerate = false) => {
-    if (!course) return
-    if (course.topics[name] && !regenerate) {
-      setTopic(name)
-      setStage('lesson')
+  /** Starts a new course and opens it. */
+  const begin = (p: { title: string; material: Material; outline: Course['outline']; readyId?: string }) => {
+    const now = Date.now()
+    const c: Course = { id: newId(), title: p.title, material: p.material, outline: p.outline, topics: {}, createdAt: now, updatedAt: now, ...(p.readyId && { readyId: p.readyId }) }
+    enter(c)
+    unsaved.current = c
+    flush()
+    return c
+  }
+
+  const openReady = (id: string) => {
+    const saved = courses.find((c) => c.readyId === id)
+    if (saved) return openSaved(saved.id)
+    return run('Opening the course...', async () => void begin(await (await builtin()).readyPlan(id)), () => openReady(id))
+  }
+
+  const start = (sources: Source[]) => {
+    if (teacher === 'ai' && !keyLooksValid) {
+      setRetry(null)
+      setError('Add your AI key below first, or choose the built-in teacher, which needs no key.')
       return
     }
-    setError(null)
-    setActivity('')
-    setTakeover('')
+    return run(
+      hasLinks({ sources }) ? 'Reading your links...' : 'Planning your lessons...',
+      async () => {
+        const tutor = await builtin()
+        const material = await applyPageRanges({ sources })
+        if (!useAi) {
+          const p = await tutor.plan(material, simple, setBusy)
+          const saved = p.readyId && courses.find((c) => c.readyId === p.readyId)
+          if (saved) {
+            const c = await loadCourse(saved.id)
+            if (c) enter(c)
+          } else {
+            const c = begin(p)
+            // One lesson only: no need to choose.
+            if (p.outline.topics.length === 1) await teach(p.outline.topics[0].title, { course: c })
+          }
+        } else {
+          // Links and PDFs are read here when possible; the AI only gets what is left.
+          let ready = await tutor.readLinks(material, setBusy, false)
+          ready = await readPdfText(ready, setBusy).catch(() => ready)
+          setBusy('Planning the topics...')
+          const headings = tutor.outlineFromHeadings(ready)
+          if (headings) begin({ title: headings.title, material: ready, outline: headings })
+          else
+            begin(
+              await withAi(async (ai) => {
+                const all = hasLinks(ready) ? await ai.fetchLinks(settings, ready, setBusy) : ready
+                setBusy('Planning the topics...')
+                const outline = await ai.makeOutline(settings, all)
+                return { title: outline.title, material: all, outline }
+              }).catch(async (e) => {
+                const p = await tutor.plan(ready, simple, setBusy).catch(() => {
+                  throw e
+                })
+                setNotice(`${message(e)} The built-in teacher planned this course instead.`)
+                return p
+              }),
+            )
+        }
+        setDraft([])
+      },
+      () => start(sources),
+    )
+  }
+
+  const updateTopic = (key: string, change: (p: TopicProgress) => TopicProgress) => {
+    const id = open.current?.id
+    if (id) changeById(id, (c) => (c.topics[key] ? { ...c, topics: { ...c.topics, [key]: change(c.topics[key]) } } : c))
+  }
+
+  const openTopic = (name: string) => {
+    setTopic(name)
+    setStage('lesson')
+  }
+
+  /** Opens a lesson, writing it first when it does not exist yet or when `again` asks for a new one from the AI. */
+  const teach = async (name: string, opts: { again?: boolean; course?: Course } = {}) => {
+    const target = opts.course ?? open.current
+    if (!target) return
+    const job = `${target.id}|${name}`
+    if ((target.topics[name] && !opts.again) || generating.includes(job)) return openTopic(name)
+    quiet()
     setBusy(`Preparing the lesson on "${name}"...`)
-    setGenerating(true)
+    setGenerating((all) => [...all, job])
     let started = false
-    const place = (lesson: Lesson) =>
-      setCourse((c) => {
-        if (!c) return c
+    const place = (lesson: Lesson, by: TopicProgress['by']) => {
+      const fresh = !started
+      changeById(target.id, (c) => {
         const prev = c.topics[name]
-        const next: TopicProgress = prev
-          ? { ...prev, lesson, pages: mergePages(lesson.pages, prev.pages) }
-          : { lesson, pages: lesson.pages, index: 0, qa: [] }
+        const next: TopicProgress =
+          prev && !fresh
+            ? { ...prev, lesson, pages: mergePages(lesson.pages, prev.pages) }
+            : { lesson, pages: lesson.pages, index: 0, qa: [], by, written: Date.now() }
         return { ...c, topics: { ...c.topics, [name]: next } }
       })
+      if (started) return
+      started = true
+      // The learner may have gone elsewhere meanwhile.
+      if (open.current?.id === target.id) openTopic(name)
+      setBusy(null)
+    }
     try {
-      const lesson = await makeLesson(settings, course.material, name, focus, (title, language, pages) => {
-        place({ title, language, pages })
-        if (!started) {
-          started = true
-          setTopic(name)
-          setStage('lesson')
-          setBusy(null)
+      const tutor = await builtin()
+      const instant = opts.again ? null : await tutor.instantLesson(target, name)
+      if (instant) return place(instant.lesson, instant.by)
+      let problem: unknown = null
+      if (useAi || opts.again) {
+        try {
+          return place(
+            await withAi((ai) => ai.makeLesson(settings, target.material, name, focus, (title, language, pages) => place({ title, language, pages }, 'ai'))),
+            'ai',
+          )
+        } catch (e) {
+          // Keep the boards that did arrive, or the lesson there was; "Try again" writes it once more.
+          if (started || opts.again) throw e
+          problem = e
+          setActivity('')
+          setTakeover('')
         }
-      })
-      // Final, validated lesson. Keep any boards the learner added meanwhile.
-      place(lesson)
-      setTopic(name)
-      setStage('lesson')
+      }
+      try {
+        const { lesson, by } = await tutor.writeLesson(target, name, simple, setBusy)
+        place(lesson, by)
+        if (problem) setNotice(`${message(problem)} The built-in teacher gives this lesson instead.`)
+      } catch (e) {
+        throw problem ?? e
+      }
     } catch (e) {
-      fail(e, () => teach(name, true))
-      if (started) return // keep the boards that did arrive; "Try again" rewrites the lesson
-      // Drop a lesson that never started, so it can be generated again.
-      setCourse((c) => {
-        if (!c?.topics[name]) return c
-        const topics = { ...c.topics }
-        delete topics[name]
-        return { ...c, topics }
-      })
-      setStage('outline')
+      fail(e, () => teach(name, useAi || opts.again ? { again: true } : {}))
     } finally {
       setBusy(null)
-      setGenerating(false)
+      setGenerating((all) => all.filter((x) => x !== job))
     }
   }
 
@@ -264,10 +453,17 @@ export default function App() {
 
   const ask = async (question: string): Promise<boolean> => {
     if (!course || !progress || !topic) return false
-    setError(null)
+    quiet()
     setAsking(true)
     try {
-      const page = await answerQuestion(settings, course.material, progress.lesson, progress.pages[progress.index], question, progress.qa)
+      const own = async () => (await builtin()).answer(course, progress, question, teacher === 'builtin' && keyLooksValid)
+      const page = useAi
+        ? await withAi((ai) => ai.answerQuestion(settings, course.material, progress.lesson, progress.pages[progress.index], question, progress.qa)).catch((e) => {
+            setNotice(`${message(e)} The built-in teacher answered instead.`)
+            return own()
+          })
+        : await own()
+      if (open.current?.id !== course.id) return false
       const reply = page.beats.map((b) => b.say).join(' ')
       updateTopic(topic, (p) => ({ ...p, qa: [...p.qa, { question, reply }] }))
       insertPage({ ...page, question, check: '' })
@@ -280,42 +476,38 @@ export default function App() {
     }
   }
 
-  const answerCheck = async (answer: string): Promise<boolean> => {
-    if (!course || !progress) return false
+  const answerCheck = async (option: number): Promise<boolean> => {
+    if (!progress) return false
     const current = progress.pages[progress.index]
-    setError(null)
-    setAsking(true)
-    try {
-      const grade = await gradeAnswer(settings, course.material, progress.lesson, current, answer)
-      insertPage({ ...grade.page, question: `Your answer: ${answer}`, verdict: grade.verdict, check: '' })
-      return true
-    } catch (e) {
-      fail(e, () => answerCheck(answer))
-      return false
-    } finally {
-      setAsking(false)
-    }
+    const { feedbackBoard } = await import('./lib/teacher/lesson')
+    const { page, verdict } = feedbackBoard(current, option)
+    insertPage({ ...page, question: `Your answer: ${current.options?.[option] ?? ''}`, verdict, check: '' })
+    return true
   }
 
   const openQuiz = () => {
-    if (!course || !progress || !topic) return
-    if (progress.quiz) {
-      setStage('quiz')
-      return
-    }
+    if (!progress || !topic) return
+    if (progress.quiz) return setStage('quiz')
     const key = topic
-    run(
-      'Writing a short quiz...',
+    return run(
+      'Preparing the quiz...',
       async () => {
-        const quiz = await makeQuiz(settings, course.material, progress.lesson)
-        updateTopic(key, (p) => ({ ...p, quiz }))
+        const { lesson, pages } = progress
+        const own = lesson.quiz?.questions.length ? lesson.quiz : null
+        const quiz = own ?? (await import('./lib/teacher/lesson')).quizFromPages(lesson.title, pages.filter((p) => !p.question && !p.verdict), lesson.language || 'en')
+        updateTopic(key, (p) => ({ ...p, quiz: quiz.summary.length ? quiz : { ...quiz, summary: lesson.quiz?.summary ?? [] } }))
         setStage('quiz')
       },
       () => openQuiz(),
     )
   }
 
-  const keyLooksValid = providerInfo(providerId).looksValid(apiKey) && !!model
+  const upcoming = (() => {
+    if (!course || !topic) return null
+    const at = course.outline.topics.findIndex((t) => t.title === topic)
+    return at >= 0 ? (course.outline.topics[at + 1]?.title ?? null) : null
+  })()
+
   const draftBytes = materialBytes({ sources: draft })
   const tooManyPages = draft.some((s) => {
     if (s.kind !== 'pdf' || !s.pages) return false
@@ -325,12 +517,13 @@ export default function App() {
       return true
     }
   })
+  const read = course?.material.sources.filter((s) => s.kind === 'text' && s.url) ?? []
 
   return (
     <div className={`app ${stage === 'lesson' ? 'in-lesson' : ''}`}>
       {stage !== 'lesson' && (
       <header className="topbar">
-        <button className="brand" onClick={() => openCourse(null)} aria-label="Whiteboard Tutor home">
+        <button className="brand" onClick={goHome} aria-label="Whiteboard Tutor home">
           <span className="logo" aria-hidden>
             ✎
           </span>{' '}
@@ -380,57 +573,91 @@ export default function App() {
         </div>
       )}
 
+      {notice && (
+        <div className="notice" role="status">
+          <span>{notice}</span>
+          <button className="link" onClick={() => setNotice('')}>
+            OK
+          </button>
+        </div>
+      )}
+
       {stage === 'home' && (
         <section className="setup">
           <div className="hero">
             <h1>Learn anything on a whiteboard</h1>
-            <p>Give the tutor a topic, your slides, notes or web links, and it will teach you step by step, drawing as it goes.</p>
+            <p>Pick a topic or bring your own slides and notes. The teacher explains it step by step, writing and drawing as it goes. No account, no key.</p>
           </div>
-          <Library courses={courses} onOpen={(c) => openCourse(c)} onDelete={async (c) => {
-            await deleteCourse(c.id)
-            setCourses((all) => all.filter((x) => x.id !== c.id))
-          }} />
+          <Library
+            courses={courses}
+            onOpen={(c) => openSaved(c.id)}
+            onDelete={async (c) => {
+              if (unsaved.current?.id === c.id) unsaved.current = null
+              setCourses((all) => all.filter((x) => x.id !== c.id))
+              await deleteCourse(c.id).catch(() => setNotice('This course could not be deleted.'))
+            }}
+          />
           <div className="card">
-            <h2>1. What do you want to learn?</h2>
+            <h2>What do you want to learn?</h2>
             <Upload
               sources={draft}
+              ai={teacher === 'ai'}
+              busy={!!busy}
               onChange={setDraft}
+              onStart={start}
               onError={(m) => {
                 setRetry(null)
                 setError(m)
               }}
             />
-            {draftBytes > BIG_MATERIAL && (
+            {teacher === 'ai' && draftBytes > BIG_MATERIAL && (
               <p className="hint warn">
                 This is a lot of material (about {(draftBytes / 1024 / 1024).toFixed(0)} MB). Each lesson re-reads it, so it may cost more.
                 Splitting it into chapters is cheaper and faster.
               </p>
             )}
+            {draft.length > 0 && (
+              <button className="primary big start" disabled={tooManyPages || !!busy} onClick={() => start(draft)}>
+                Start learning
+              </button>
+            )}
           </div>
+          <ReadyMade courses={courses} onOpen={openReady} />
           <div className="card">
-            <h2>2. Your AI key</h2>
-            <p className="hint">Use an Anthropic, OpenAI or Google Gemini key.</p>
-            <Settings provider={providerId} apiKey={apiKey} remember={remember} model={model} level={level} onChange={updateSettings} />
+            <h2>Your teacher</h2>
+            <Settings teacher={teacher} provider={providerId} apiKey={apiKey} remember={remember} model={model} level={level} onChange={updateSettings} />
+            {teacher === 'ai' && !keyLooksValid && apiKey && (
+              <p className="hint bad">
+                That doesn't look like a valid {providerInfo(providerId).keyLabel} (it should look like {providerInfo(providerId).keyPlaceholder}).
+              </p>
+            )}
           </div>
-          <button className="primary big" disabled={draft.length === 0 || !keyLooksValid || tooManyPages || !!busy} onClick={start}>
-            Start learning
-          </button>
-          {!keyLooksValid && apiKey && (
-            <p className="hint">
-              That doesn't look like a valid {providerInfo(providerId).keyLabel} (it should look like {providerInfo(providerId).keyPlaceholder}).
-            </p>
-          )}
         </section>
       )}
 
       {stage === 'outline' && course && (
         <section className="outline">
-          <button className="link back" onClick={() => openCourse(null)}>
+          <button className="link back" onClick={goHome}>
             ← Home
           </button>
           <h1>{course.outline.title}</h1>
           <p className="summary">{course.outline.summary}</p>
-          <p className="hint">From: {materialTitle(course.material)}</p>
+          <p className="hint">
+            {course.readyId
+              ? 'Ready-made lessons'
+              : read.length
+                ? read.map((s, i) => (
+                    <span key={i}>
+                      {i ? ', ' : 'From: '}
+                      <a href={s.kind === 'text' ? s.url : undefined} target="_blank" rel="noreferrer">
+                        {s.name}
+                      </a>
+                      {/wikipedia/i.test((s.kind === 'text' && s.url) || '') && ' (CC BY-SA)'}
+                    </span>
+                  ))
+                : `From: ${materialTitle(course.material)}`}
+          </p>
+          {useAi && (
           <label className="field">
             <span>Anything you want the tutor to focus on? (optional)</span>
             <input
@@ -439,6 +666,7 @@ export default function App() {
               onChange={(e) => setFocus(e.target.value)}
             />
           </label>
+          )}
           <div className="topics">
             {course.outline.topics.map((t, i) => {
               const p = course.topics[t.title]
@@ -478,9 +706,9 @@ export default function App() {
 
       {stage === 'lesson' && course && progress && progress.pages.length > 0 && topic && (
         <LessonPlayer
-          key={topic}
+          key={`${course.id}|${topic}|${progress.written ?? 0}`}
           progress={progress}
-          generating={generating}
+          generating={generating.includes(`${course.id}|${topic}`)}
           asking={asking}
           voiceName={voiceName}
           aiVoice={aiVoice}
@@ -490,6 +718,9 @@ export default function App() {
           onAsk={ask}
           onAnswerCheck={answerCheck}
           onQuiz={openQuiz}
+          onDone={() => updateTopic(topic, (p) => (p.done ? p : { ...p, done: true }))}
+          onNextTopic={upcoming ? () => teach(upcoming) : undefined}
+          onRewrite={keyLooksValid ? () => teach(topic, { again: true }) : undefined}
           onExit={() => setStage('outline')}
           onSettings={() => setShowSettings(true)}
         />
@@ -501,7 +732,8 @@ export default function App() {
           quiz={progress.quiz}
           onFinish={(right, total) => updateTopic(topic, (p) => ({ ...p, quizScore: { right, total }, done: true }))}
           onBack={() => setStage('lesson')}
-          onTopics={() => setStage('outline')}
+          next={upcoming}
+          onNext={() => (upcoming ? teach(upcoming) : setStage('outline'))}
         />
       )}
 
@@ -513,8 +745,7 @@ export default function App() {
             {activity && <p className="activity">{activity}</p>}
             {takeover && <p className="activity">{takeover}</p>}
             <small>
-              {generating ? 'The lesson starts as soon as the first board is ready.' : 'This can take up to a minute.'} Keep this page open
-              meanwhile.
+              {!useAi ? 'Just a moment.' : generating.length ? 'The lesson starts as soon as the first board is ready.' : 'This can take up to a minute.'}
             </small>
           </div>
         </div>
@@ -525,6 +756,7 @@ export default function App() {
           <div className="card modal" role="dialog" aria-label="Settings" onClick={(e) => e.stopPropagation()}>
             <h2>Settings</h2>
             <Settings
+              teacher={teacher}
               provider={providerId}
               apiKey={apiKey}
               remember={remember}

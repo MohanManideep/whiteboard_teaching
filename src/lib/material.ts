@@ -1,9 +1,9 @@
 import type Anthropic from '@anthropic-ai/sdk'
-import JSZip from 'jszip'
+import type JSZip from 'jszip'
 
 /** One piece of study material. A lesson can use several. */
 export type Source =
-  | { kind: 'pdf'; name: string; data: string; sizeBytes: number; pages?: number; range?: string }
+  | { kind: 'pdf'; name: string; data: string; sizeBytes: number; pages?: number; range?: string; /** The text read out of it, for the built-in teacher. */ text?: string }
   | { kind: 'text'; name: string; data: string; sizeBytes: number; url?: string }
   | { kind: 'link'; name: string; url: string }
   | { kind: 'topic'; name: string }
@@ -38,43 +38,97 @@ function toBase64(buffer: ArrayBuffer): string {
   return btoa(binary)
 }
 
-function xmlText(xml: string, tag: string, paragraph: string): string {
-  const doc = new DOMParser().parseFromString(xml, 'application/xml')
-  const paras = Array.from(doc.getElementsByTagName(paragraph))
-  return paras
-    .map((p) =>
-      Array.from(p.getElementsByTagName(tag))
-        .map((t) => t.textContent ?? '')
-        .join(''),
-    )
-    .filter((line) => line.trim())
-    .join('\n')
-}
+const parseXml = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml')
+const textOf = (el: Element, tag: string) =>
+  Array.from(el.getElementsByTagName(tag))
+    .map((t) => t.textContent ?? '')
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim()
 
 const slideNumber = (path: string) => Number(path.match(/(\d+)\.xml$/)?.[1] ?? 0)
 
-/** Pulls the text (and speaker notes) out of a PowerPoint file, slide by slide. */
-async function readPptx(buffer: ArrayBuffer): Promise<string> {
-  const zip = await JSZip.loadAsync(buffer)
-  const slides = Object.keys(zip.files)
+/** The files a part of an Office document points to, by relationship id and by kind. */
+async function relations(zip: JSZip, path: string): Promise<{ id: string; type: string; target: string }[]> {
+  const at = path.lastIndexOf('/')
+  const file = zip.file(`${path.slice(0, at)}/_rels/${path.slice(at + 1)}.rels`)
+  if (!file) return []
+  return Array.from(parseXml(await file.async('string')).getElementsByTagName('Relationship')).map((r) => {
+    const parts = (r.getAttribute('Target') ?? '').startsWith('/') ? [] : path.slice(0, at).split('/')
+    for (const p of (r.getAttribute('Target') ?? '').split('/')) {
+      if (p === '..') parts.pop()
+      else if (p && p !== '.') parts.push(p)
+    }
+    return { id: r.getAttribute('Id') ?? '', type: (r.getAttribute('Type') ?? '').split('/').pop() ?? '', target: parts.join('/') }
+  })
+}
+
+/** Slides in the order they are shown, which is not always the order of their file names. */
+async function slideOrder(zip: JSZip): Promise<string[]> {
+  const byName = Object.keys(zip.files)
     .filter((p) => /^ppt\/slides\/slide\d+\.xml$/.test(p))
     .sort((a, b) => slideNumber(a) - slideNumber(b))
+  const main = zip.file('ppt/presentation.xml')
+  if (!main) return byName
+  const rels = new Map((await relations(zip, 'ppt/presentation.xml')).map((r) => [r.id, r.target]))
+  const shown = Array.from(parseXml(await main.async('string')).getElementsByTagName('p:sldId'))
+    .map((s) => rels.get(s.getAttribute('r:id') ?? '') ?? '')
+    .filter((p) => byName.includes(p))
+  return shown.length ? shown : byName
+}
+
+/** Pulls the titles, points and speaker notes out of a PowerPoint file, slide by slide. */
+async function readPptx(buffer: ArrayBuffer): Promise<string> {
+  const { default: JSZip } = await import('jszip')
+  const zip = await JSZip.loadAsync(buffer)
   const parts: string[] = []
-  for (const path of slides) {
-    const n = slideNumber(path)
-    const text = xmlText(await zip.file(path)!.async('string'), 'a:t', 'a:p')
-    const notesFile = zip.file(`ppt/notesSlides/notesSlide${n}.xml`)
-    const notes = notesFile ? xmlText(await notesFile.async('string'), 'a:t', 'a:p') : ''
-    parts.push(`## Slide ${n}\n${text}${notes ? `\n\nSpeaker notes:\n${notes}` : ''}`)
+  for (const [i, path] of (await slideOrder(zip)).entries()) {
+    const slide = parseXml(await zip.file(path)!.async('string'))
+    let title = ''
+    const lines: string[] = []
+    for (const shape of Array.from(slide.getElementsByTagName('p:sp'))) {
+      const kind = shape.getElementsByTagName('p:ph')[0]?.getAttribute('type') ?? ''
+      if (['sldNum', 'dt', 'ftr'].includes(kind)) continue
+      const paras = Array.from(shape.getElementsByTagName('a:p')).map((p) => textOf(p, 'a:t')).filter(Boolean)
+      if ((kind === 'title' || kind === 'ctrTitle') && !title) title = paras.join(' ')
+      else lines.push(...paras.map((p) => `- ${p}`))
+    }
+    for (const row of Array.from(slide.getElementsByTagName('a:tr'))) {
+      const cells = Array.from(row.getElementsByTagName('a:tc')).map((c) => textOf(c, 'a:t')).filter(Boolean)
+      if (cells.length) lines.push(`- ${cells.join(': ')}`)
+    }
+    const notesPath = (await relations(zip, path)).find((r) => r.type === 'notesSlide')?.target
+    const notesFile = notesPath ? zip.file(notesPath) : null
+    const notes = notesFile
+      ? Array.from(parseXml(await notesFile.async('string')).getElementsByTagName('p:sp'))
+          .filter((sp) => sp.getElementsByTagName('p:ph')[0]?.getAttribute('type') === 'body')
+          .flatMap((sp) => Array.from(sp.getElementsByTagName('a:p')).map((p) => textOf(p, 'a:t')))
+          .filter(Boolean)
+          .join('\n')
+      : ''
+    if (title || lines.length || notes) parts.push(`## ${title || `Slide ${i + 1}`}\n${lines.join('\n')}${notes ? `\n\n${notes}` : ''}`)
   }
   return parts.join('\n\n')
 }
 
+/** Reads a Word file as Markdown, keeping its headings and lists. */
 async function readDocx(buffer: ArrayBuffer): Promise<string> {
+  const { default: JSZip } = await import('jszip')
   const zip = await JSZip.loadAsync(buffer)
   const file = zip.file('word/document.xml')
   if (!file) throw new Error('This Word file could not be read.')
-  return xmlText(await file.async('string'), 'w:t', 'w:p')
+  const out: string[] = []
+  for (const p of Array.from(parseXml(await file.async('string')).getElementsByTagName('w:p'))) {
+    const text = textOf(p, 'w:t')
+    if (!text) continue
+    const style = p.getElementsByTagName('w:pStyle')[0]?.getAttribute('w:val') ?? ''
+    const level = /^(?:heading|berschrift|titre|titulo|ttulo)\s*(\d)/i.exec(style)?.[1] ?? p.getElementsByTagName('w:outlineLvl')[0]?.getAttribute('w:val')?.replace(/\d/, (d) => String(Number(d) + 1))
+    if (/^title$/i.test(style)) out.push(`# ${text}`)
+    else if (level && Number(level) <= 6) out.push(`${'#'.repeat(Number(level))} ${text}`)
+    else if (p.getElementsByTagName('w:numPr').length) out.push(`- ${text}`)
+    else out.push(text)
+  }
+  return out.join('\n\n').replace(/^(- .*)\n\n(?=- )/gm, '$1\n')
 }
 
 export async function readFile(file: File): Promise<Source> {
@@ -97,6 +151,7 @@ export async function readFile(file: File): Promise<Source> {
   let text: string
   if (name.endsWith('.pptx')) text = await readPptx(await file.arrayBuffer())
   else if (name.endsWith('.docx')) text = await readDocx(await file.arrayBuffer())
+  else if (/\.html?$/.test(name)) text = (await import('./teacher/html')).pageToMarkdown(await file.text()).text
   else text = await file.text()
   if (!text.trim()) throw new Error(`"${file.name}" has no text we could read.`)
   return { kind: 'text', name: file.name, data: text, sizeBytes: new Blob([text]).size }
@@ -148,6 +203,26 @@ export async function applyPageRanges(m: Material): Promise<Material> {
 /** The API reads up to 600 PDF pages per request; past ~100 pages lessons get slow and costly. */
 export const MAX_PAGES = 600
 export const MANY_PAGES = 100
+
+/** Reads the text out of PDFs, for the built-in teacher. Scanned pages have none. */
+export async function readPdfText(m: Material, onStatus: (s: string) => void): Promise<Material> {
+  const sources: Source[] = []
+  for (const s of m.sources) {
+    if (s.kind !== 'pdf' || s.text !== undefined) {
+      sources.push(s)
+      continue
+    }
+    const { pdfToMarkdown } = await import('./teacher/pdf')
+    let text: string
+    try {
+      text = await pdfToMarkdown(fromBase64(s.data), (n, of) => onStatus(`Reading ${s.name}: page ${n} of ${of}...`))
+    } catch {
+      throw new Error(`"${s.name}" could not be opened. It may be damaged or protected with a password.`)
+    }
+    sources.push({ ...s, text })
+  }
+  return { sources }
+}
 
 export function textSource(text: string): Source {
   return { kind: 'text', name: 'Pasted notes', data: text, sizeBytes: new Blob([text]).size }

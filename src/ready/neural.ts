@@ -1,0 +1,148 @@
+import { board, draw, formula, lesson, plot, point, title, write, type ReadyTopic } from './kit'
+
+const topics: ReadyTopic[] = [
+  {
+    title: 'What is an artificial neuron?',
+    description: 'One tiny decision maker: it weighs its inputs, adds them up and answers.',
+    lesson: lesson(
+      'What is an artificial neuron?',
+      [
+        board('A tiny decision', [
+          ['Imagine a friend asks: shall we go to the beach today? Let us watch how you decide.', title('A tiny decision')],
+          ['First you look at the facts. Is it sunny? That is one input.', draw('d', '<circle id="sun" cx="60" cy="60" r="26" stroke="black" stroke-width="2.5" fill="none"/><text x="60" y="66" font-size="18" text-anchor="middle">sun</text>')],
+          ['Do you have time? That is a second input.', draw('d', '<circle id="time" cx="60" cy="150" r="26" stroke="black" stroke-width="2.5" fill="none"/><text x="60" y="156" font-size="18" text-anchor="middle">time</text>')],
+          ['And is it far away? That is a third one.', draw('d', '<circle id="far" cx="60" cy="240" r="26" stroke="black" stroke-width="2.5" fill="none"/><text x="60" y="246" font-size="18" text-anchor="middle">far</text>')],
+          ['All of these facts flow into one place, your decision.', draw('d', '<line x1="88" y1="66" x2="198" y2="134" stroke="black" stroke-width="2" marker-end="url(#arrow)"/><line x1="88" y1="150" x2="194" y2="150" stroke="black" stroke-width="2" marker-end="url(#arrow)"/><line x1="88" y1="234" x2="198" y2="166" stroke="black" stroke-width="2" marker-end="url(#arrow)"/><circle id="cell" cx="236" cy="150" r="38" stroke="blue" stroke-width="3" fill="none"/>')],
+          ['And out comes one answer: go, or stay home.', draw('d', '<line x1="276" y1="150" x2="334" y2="150" stroke="blue" stroke-width="3" marker-end="url(#arrow)"/><text id="out" x="364" y="156" font-size="20" text-anchor="middle" fill="blue">go?</text>')],
+          ['This circle is an artificial neuron. Facts go in, one answer comes out. That is really all it is.', point('d.cell', 'circle')],
+          ['Many inputs, one output. Keep that picture.', write('n1', '- Many inputs, one output', 'blue')],
+        ]),
+        board('Some facts matter more', [
+          ['But not every fact counts the same, right?', title('Weights: what matters more')],
+          ['If you love the sun, sunshine pushes you strongly towards yes. So we give it a big number.', write('w1', '- Sun: weight +5', 'green')],
+          ['Having time matters a bit less.', write('w2', '- Time: weight +3', 'green')],
+          ['And a long drive pushes you away from yes. So its number is negative.', write('w3', '- Far: weight -4', 'red')],
+          ['These numbers are called weights. A weight says how much an input matters, and in which direction.', point('w1', 'underline')],
+          ['Now the neuron multiplies each input by its weight and adds it all up. Say it is sunny, you have time, and it is far.', formula('s', '1 \\cdot 5 + 1 \\cdot 3 + 1 \\cdot (-4) = 4')],
+          ['We get four. It is above zero, so the beach is winning.', point('s', 'circle', 'green')],
+        ], ['What does a large negative weight mean?', 'This input pushes the answer towards no', ['This input is not used at all', 'This input is always zero', 'The neuron is broken'], 'A negative weight counts against a yes, and the larger it is, the stronger the push.']),
+        board('From a sum to an answer', [
+          ['Four is a strange answer to a yes or no question. So there is one last step.', title('The activation')],
+          ['The neuron squeezes the sum into a number between zero and one. This curve does it. It is called the sigmoid.', plot('g', ['1/(1+exp(-x))'], [-6, 6])],
+          ['A big positive sum lands close to one. That means a confident yes.', write('a1', '- Big sum: close to 1, yes', 'green')],
+          ['A big negative sum lands close to zero, a confident no.', write('a2', '- Very negative: close to 0, no', 'red')],
+          ['And right in the middle, the neuron is unsure.', write('a3', '- Around 0: not sure')],
+          ['Our sum was four, and that gives about zero point nine eight. So pack your towel!', formula('o', '\\sigma(4) \\approx 0.98')],
+          ['This squeezing step is called the activation function. Other shapes exist, but the job is the same.', point('o', 'circle', 'green')],
+        ], ['The sum in a neuron is very negative. What does the sigmoid give?', 'A number close to 0', ['A number close to 1', 'Exactly 0.5', 'A large negative number'], 'The sigmoid always stays between zero and one, and very negative sums land near zero.']),
+        board('The whole neuron', [
+          ['Let us put the whole neuron on one line.', title('The whole neuron')],
+          ['Inputs times weights, all added up, plus one extra number b, and then squeezed.', formula('f', 'y = \\sigma(w_1 x_1 + w_2 x_2 + b)')],
+          ['The x values are the facts coming in.', write('r1', '- x: the inputs')],
+          ['The w values are the weights, how much each fact matters.', write('r2', '- w: the weights', 'blue')],
+          ['And b is the bias. Think of it as your mood: some people say yes to the beach almost whatever happens.', write('r3', '- b: the bias, a head start', 'red')],
+          ['So where do good weights come from? Nobody types them in. The network learns them, and that is our next lesson.', point('r2', 'circle')],
+        ]),
+      ],
+      ['A neuron takes many inputs and gives one output.', 'Weights say how much each input matters, and in which direction.', 'The activation squeezes the sum into a useful range, such as 0 to 1.', 'The bias gives the neuron a head start towards yes or no.'],
+      [
+        ['What does a weight tell the neuron?', 'How much an input matters', ['How many inputs there are', 'What the final answer is', 'How fast it runs'], 'Each input is multiplied by its weight, so the weight sets its influence.'],
+        ['Inputs 1 and 1 have weights 2 and -5. What is the sum, without a bias?', '-3', ['3', '7', '-10'], 'One times two plus one times minus five is minus three.'],
+        ['What is the job of the activation function?', 'To squeeze the sum into a useful output', ['To choose the inputs', 'To delete small weights', 'To store the data'], 'It turns any sum into an output, for example a number between zero and one.'],
+        ['A neuron says yes far too easily. Which change makes it stricter?', 'A lower bias', ['A higher bias', 'More positive weights', 'Larger inputs'], 'The bias is a head start towards yes. Lowering it means the inputs must work harder.'],
+      ],
+    ),
+  },
+  {
+    title: 'From one neuron to a network',
+    description: 'Why layers of simple neurons can recognise things that one neuron cannot.',
+    lesson: lesson(
+      'From one neuron to a network',
+      [
+        board('One neuron is not enough', [
+          ['One neuron can only make simple decisions. So how can a computer recognise a cat?', title('Working as a team')],
+          ['The answer is teamwork. Here are the inputs, for example the brightness of each dot in a photo.', draw('d', '<circle cx="50" cy="70" r="16" stroke="black" stroke-width="2.5" fill="none"/><circle cx="50" cy="140" r="16" stroke="black" stroke-width="2.5" fill="none"/><circle cx="50" cy="210" r="16" stroke="black" stroke-width="2.5" fill="none"/><text id="in" x="50" y="262" font-size="18" text-anchor="middle">input</text>')],
+          ['Next to them we put a row of neurons. We call such a row a layer.', draw('d', '<circle id="h1" cx="190" cy="50" r="18" stroke="blue" stroke-width="3" fill="none"/><circle cx="190" cy="110" r="18" stroke="blue" stroke-width="3" fill="none"/><circle cx="190" cy="170" r="18" stroke="blue" stroke-width="3" fill="none"/><circle cx="190" cy="230" r="18" stroke="blue" stroke-width="3" fill="none"/><text id="hidden" x="190" y="282" font-size="18" text-anchor="middle" fill="blue">hidden layer</text>')],
+          ['Every input is connected to every neuron, and each of these lines has its own weight.', draw('d', '<path d="M66 70 L172 50 M66 70 L172 110 M66 70 L172 170 M66 70 L172 230" stroke="black" stroke-width="1.3"/><path d="M66 140 L172 50 M66 140 L172 110 M66 140 L172 170 M66 140 L172 230" stroke="black" stroke-width="1.3"/><path d="M66 210 L172 50 M66 210 L172 110 M66 210 L172 170 M66 210 L172 230" stroke="black" stroke-width="1.3"/>')],
+          ['Their answers go to one last neuron, which gives the final answer: cat, or no cat.', draw('d', '<path d="M208 50 L322 140 M208 110 L322 140 M208 170 L322 140 M208 230 L322 140" stroke="black" stroke-width="1.3"/><circle id="last" cx="342" cy="140" r="20" stroke="red" stroke-width="3" fill="none"/><text x="342" y="196" font-size="18" text-anchor="middle" fill="red">cat?</text>')],
+          ['The row in the middle is called hidden, because we never see its answers directly.', point('d.hidden', 'underline')],
+        ]),
+        board('Each layer sees more', [
+          ['What do all these layers actually do? Think of how you would describe a face.', title('Layers build on layers')],
+          ['The first layer finds very simple things, like edges, where light meets dark.', write('l1', '- Layer 1: edges', 'blue')],
+          ['The next layer combines edges into shapes: a curve, a corner, a circle.', write('l2', '- Layer 2: shapes', 'blue')],
+          ['The next one combines shapes into parts, such as an eye or an ear.', write('l3', '- Layer 3: eyes, ears', 'blue')],
+          ['And the last one says: two pointed ears, whiskers, this must be a cat.', write('l4', '- Last layer: cat!', 'green')],
+          ['Simple things first, then bigger things made of them. Exactly like letters, words, and sentences.', point('l1', 'arrow')],
+          ['When a network has many layers, we call it deep. That is where the name deep learning comes from.', write('l5', '- Many layers = deep learning', 'red')],
+        ], ['What does an early layer in an image network usually pick up?', 'Simple things like edges', ['Whole animals', 'The file name', 'The final answer'], 'Early layers find simple patterns, and later layers combine them into bigger ones.']),
+        board('Why the curve matters', [
+          ['Here is a small secret. Without the squeezing step, all these layers would be useless.', title('Why we need the bend')],
+          ['A neuron without activation can only draw straight lines.', plot('g', ['0.8*x', '3*tanh(x)'], [-4, 4])],
+          ['And if you stack straight lines on straight lines, you still get only a straight line.', write('b1', '- Line + line = still a line')],
+          ['The activation adds a bend, like the red curve.', write('b2', '- Activation adds a bend', 'red')],
+          ['With many small bends you can follow almost any shape, just like you can draw a circle with many short strokes.', write('b3', '- Many bends: any shape', 'green')],
+          ['So this little bend is what gives a network its power.', point('b2', 'circle')],
+        ], ['Why does a network need activation functions?', 'Without them, all layers together act like one straight line', ['They make the computer faster', 'They store the training pictures', 'They remove the weights'], 'Stacking straight lines gives a straight line, and the activation adds the bends that make complex shapes possible.']),
+      ],
+      ['A layer is a row of neurons that work side by side.', 'Early layers find simple patterns, later layers combine them.', 'Many layers make a deep network.', 'Activations add the bends that let a network follow complex shapes.'],
+      [
+        ['Three inputs are each connected to four neurons. How many weights is that?', '12', ['7', '4', '81'], 'Every input has a line to every neuron: three times four is twelve.'],
+        ['Why is the middle layer called hidden?', 'We do not see its answers directly', ['It is switched off', 'It holds secret data', 'It has no weights'], 'We see the inputs and the final output, but not what happens in between.'],
+        ['What makes a network deep?', 'Many layers', ['Many training pictures', 'Very large weights', 'A slow computer'], 'Depth simply means the number of layers.'],
+        ['Which order fits how an image network builds understanding?', 'Edges, shapes, parts, object', ['Object, parts, shapes, edges', 'Parts, edges, object, shapes', 'Shapes, object, edges, parts'], 'Each layer combines what the one before it found.'],
+      ],
+    ),
+  },
+  {
+    title: 'How the network learns',
+    description: 'Guess, measure the mistake, adjust a little, and repeat: loss, gradient descent and backpropagation.',
+    lesson: lesson(
+      'How the network learns',
+      [
+        board('Learning from mistakes', [
+          ['A new network knows nothing. Its weights are random, so its first guesses are terrible. And that is fine!', title('Learning from mistakes')],
+          ['Learning happens in a loop. First, the network makes a guess.', draw('d', '<rect id="guess" x="120" y="12" width="160" height="48" rx="10" stroke="blue" stroke-width="2.5" fill="none"/><text x="200" y="43" font-size="21" text-anchor="middle">1. Guess</text>')],
+          ['Then we compare the guess with the right answer, and measure how wrong it was.', draw('d', '<path d="M282 40 Q340 60 332 118" stroke="black" stroke-width="2.5" marker-end="url(#arrow)"/><rect id="measure" x="238" y="124" width="156" height="48" rx="10" stroke="red" stroke-width="2.5" fill="none"/><text x="316" y="155" font-size="21" text-anchor="middle">2. Measure</text>')],
+          ['Then we change every weight a tiny bit, in the direction that makes the mistake smaller.', draw('d', '<path d="M320 176 Q318 238 284 254" stroke="black" stroke-width="2.5" marker-end="url(#arrow)"/><rect id="adjust" x="120" y="234" width="160" height="48" rx="10" stroke="green" stroke-width="2.5" fill="none"/><text x="200" y="265" font-size="21" text-anchor="middle">3. Adjust</text>')],
+          ['And then again, and again, with thousands of examples.', draw('d', '<path d="M116 254 Q40 230 40 148 Q42 62 114 40" stroke="black" stroke-width="2.5" marker-end="url(#arrow)"/><text id="repeat" x="84" y="154" font-size="20" text-anchor="middle">repeat</text>')],
+          ['It is how you learned to throw a ball. Too far? Next time a little softer.', point('d.adjust', 'circle')],
+        ]),
+        board('Measuring the mistake', [
+          ['To get better, the network needs one number that says how wrong it is.', title('The loss')],
+          ['That number is called the loss. High means bad guesses, zero means perfect.', write('l1', '- Loss = how wrong we are', 'red')],
+          ['A simple way to get it: take the guess, subtract the right answer, and square it.', formula('f', '\\text{loss} = (\\text{guess} - \\text{answer})^2')],
+          ['Say the right answer is one, and the network says zero point two.', formula('e', '(0.2 - 1)^2 = 0.64', 'black')],
+          ['After some practice it says zero point nine. Look how small the loss is now.', formula('e2', '(0.9 - 1)^2 = 0.01', 'green')],
+          ['Squaring makes the number positive, and it punishes big mistakes much more than small ones.', point('f', 'underline')],
+        ], ['A network is getting better. What happens to its loss?', 'It goes down', ['It goes up', 'It stays the same', 'It becomes a weight'], 'The loss measures how wrong the guesses are, so better guesses mean a lower loss.']),
+        board('Walking downhill', [
+          ['Now the clever part. Which way should we change a weight?', title('Gradient descent')],
+          ['Picture the loss as a valley. Left and right is the weight, and the height is the mistake.', plot('g', ['0.5*(x-1)^2+0.5'], [-3, 5])],
+          ['We stand somewhere on the slope, in thick fog. We want the bottom, but we cannot see it.', write('g1', '- Goal: the lowest point', 'green')],
+          ['But we can feel which way the ground goes down under our feet. That slope is called the gradient.', write('g2', '- Gradient = the slope here', 'blue')],
+          ['So we take a small step downhill, feel again, and step again.', write('g3', '- Small step downhill, repeat')],
+          ['In symbols: the new weight is the old weight, minus a small step size times the slope.', formula('f', 'w \\leftarrow w - \\eta \\cdot \\text{slope}')],
+          ['This funny letter, eta, is the learning rate. Too big, and we jump over the valley. Too small, and it takes forever.', point('f', 'circle')],
+        ], ['What goes wrong when the learning rate is much too big?', 'The steps jump over the lowest point', ['Learning becomes very slow', 'The weights never change', 'The loss is always zero'], 'With huge steps you leap from one side of the valley to the other instead of settling at the bottom.']),
+        board('Who is to blame?', [
+          ['One question is left. A network can have millions of weights. How do we know the slope for each of them?', title('Backpropagation')],
+          ['We start at the end, with the mistake.', draw('d', '<circle id="err" cx="340" cy="120" r="30" stroke="red" stroke-width="3" fill="none"/><text x="340" y="126" font-size="18" text-anchor="middle" fill="red">loss</text>')],
+          ['The last layer asks: how much of this was my fault?', draw('d', '<line x1="306" y1="120" x2="246" y2="120" stroke="red" stroke-width="3" marker-end="url(#arrow)"/><rect id="l2" x="160" y="84" width="80" height="72" rx="8" stroke="blue" stroke-width="2.5" fill="none"/><text x="200" y="126" font-size="18" text-anchor="middle">layer 2</text>')],
+          ['Then it passes the rest of the blame back to the layer before it.', draw('d', '<line x1="156" y1="120" x2="106" y2="120" stroke="red" stroke-width="3" marker-end="url(#arrow)"/><rect id="l1" x="20" y="84" width="80" height="72" rx="8" stroke="blue" stroke-width="2.5" fill="none"/><text x="60" y="126" font-size="18" text-anchor="middle">layer 1</text><text x="200" y="210" font-size="19" text-anchor="middle" fill="red">blame flows back</text>')],
+          ['The error moves backwards through the network. That is why it is called backpropagation.', write('b1', '- Errors flow backwards', 'red')],
+          ['Every weight gets its share of the blame, and changes by just that much.', write('b2', '- Each weight fixes its share', 'green')],
+          ['Guess forwards, blame backwards, adjust, repeat. Now you know how neural networks learn. Well done!', point('b1', 'circle')],
+        ]),
+      ],
+      ['Learning is a loop: guess, measure the mistake, adjust, repeat.', 'The loss is one number that says how wrong the guesses are.', 'Gradient descent takes small steps downhill on the loss.', 'Backpropagation works out how much each weight is to blame, from the end to the start.'],
+      [
+        ['What is the loss?', 'A number for how wrong the guesses are', ['The number of layers', 'Data that went missing', 'The speed of learning'], 'The loss compares the guess with the right answer.'],
+        ['The answer is 1 and the guess is 0.5. What is the squared loss?', '0.25', ['0.5', '0.75', '1.5'], 'The difference is minus a half, and a half squared is a quarter.'],
+        ['What does gradient descent do in each step?', 'Moves the weights a little in the direction that lowers the loss', ['Picks new random weights', 'Adds a new layer', 'Removes the worst examples'], 'It feels the slope and takes a small step downhill.'],
+        ['In which direction does backpropagation work?', 'From the output back to the input', ['From the input to the output', 'From left to right only', 'In random order'], 'It starts with the mistake at the end and shares the blame backwards.'],
+      ],
+    ),
+  },
+]
+export default topics

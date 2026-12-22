@@ -43,7 +43,11 @@ export function saveProvider(p: ProviderId): void {
 
 const PREFS = 'wbt.prefs'
 
+export type Teacher = 'builtin' | 'ai'
+
 export interface Prefs {
+  /** Who writes new lessons. The built-in teacher needs no key. */
+  teacher?: Teacher
   level?: string
   speed?: number
   voice?: boolean

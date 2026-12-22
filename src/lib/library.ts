@@ -15,6 +15,10 @@ export interface TopicProgress {
   /** The board the learner is on. */
   index: number
   qa: { question: string; reply: string }[]
+  /** Who wrote it: by hand, by the built-in teacher, or by AI. Missing on lessons saved by earlier versions (AI). */
+  by?: 'ready' | 'builtin' | 'ai'
+  /** When this version of the lesson was written. */
+  written?: number
   quiz?: Quiz
   quizScore?: { right: number; total: number }
   done?: boolean
@@ -27,29 +31,70 @@ export interface Course {
   material: Material
   outline: Outline
   topics: Record<string, TopicProgress>
+  /** Set for the ready-made courses. */
+  readyId?: string
   createdAt: number
   updatedAt: number
 }
 
 const DB = 'whiteboard-tutor'
 const STORE = 'courses'
+/** Uploaded files can be many megabytes, so they are kept apart and not rewritten with every board. */
+const MATERIALS = 'materials'
 
+/** The material without its contents, enough to list a course. */
+export const light = (m: Material): Material => ({
+  sources: m.sources.map((s) => (s.kind === 'pdf' ? { ...s, data: '', text: undefined } : s.kind === 'text' ? { ...s, data: '' } : s)),
+})
+
+let opening: Promise<IDBDatabase> | null = null
 function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1)
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' })
-    req.onsuccess = () => resolve(req.result)
+  opening ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(DB, 2)
+    req.onupgradeneeded = (e) => {
+      const db = req.result
+      if (e.oldVersion < 1) db.createObjectStore(STORE, { keyPath: 'id' })
+      const materials = db.createObjectStore(MATERIALS, { keyPath: 'id' })
+      if (e.oldVersion !== 1 || !req.transaction) return
+      // Version 1 kept the files inside the course.
+      const walk = req.transaction.objectStore(STORE).openCursor()
+      walk.onsuccess = () => {
+        const cursor = walk.result
+        if (!cursor) return
+        const course = cursor.value as Course
+        if (course.material) {
+          materials.put({ id: course.id, material: course.material })
+          cursor.update({ ...course, material: light(course.material) })
+        }
+        cursor.continue()
+      }
+    }
+    req.onsuccess = () => {
+      const db = req.result
+      // Another tab with a newer version of the app may need to upgrade.
+      db.onversionchange = () => {
+        db.close()
+        opening = null
+      }
+      resolve(db)
+    }
     req.onerror = () => reject(req.error)
+    req.onblocked = () => reject(new Error('Close other tabs of this app and reload.'))
+  }).catch((e) => {
+    opening = null
+    throw e
   })
+  return opening
 }
 
-async function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest): Promise<T> {
+async function run<T>(stores: string[], mode: IDBTransactionMode, fn: (tx: IDBTransaction) => IDBRequest | void): Promise<T> {
   const db = await open()
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, mode)
-    const req = fn(tx.objectStore(STORE))
-    tx.oncomplete = () => resolve(req.result as T)
+    const tx = db.transaction(stores, mode)
+    const req = fn(tx)
+    tx.oncomplete = () => resolve(req?.result as T)
     tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
   })
 }
 
@@ -66,26 +111,72 @@ function dropOldLessons(course: Course): Course {
   return { ...course, topics }
 }
 
+/** Every saved course, without the contents of its material (see loadCourse). */
 export async function listCourses(): Promise<Course[]> {
   try {
-    const all = await run<Course[]>('readonly', (s) => s.getAll())
+    const all = await run<Course[]>([STORE], 'readonly', (tx) => tx.objectStore(STORE).getAll())
     return all.map(dropOldLessons).sort((a, b) => b.updatedAt - a.updatedAt)
   } catch {
     return []
   }
 }
 
-export async function saveCourse(course: Course): Promise<void> {
+/** The material each course was last saved with, so unchanged files are not written again. */
+const saved = new Map<string, Material>()
+
+/** A course with its material. */
+export async function loadCourse(id: string): Promise<Course | null> {
+  const course = await run<Course | undefined>([STORE], 'readonly', (tx) => tx.objectStore(STORE).get(id))
+  if (!course) return null
+  const kept = await run<{ material: Material } | undefined>([MATERIALS], 'readonly', (tx) => tx.objectStore(MATERIALS).get(id))
+  const material = kept?.material ?? course.material
+  saved.set(id, material)
+  return { ...dropOldLessons(course), material }
+}
+
+/** Changes are written one after the other, so a late one never overwrites a newer one. */
+let last: Promise<unknown> = Promise.resolve()
+function inTurn<T>(task: () => Promise<T>): Promise<T> {
+  const next = last.then(task, task)
+  last = next.catch(() => {})
+  return next
+}
+
+/** Resolves false when the browser would not store it (for example because it is full). */
+export const saveCourse = (course: Course): Promise<boolean> => inTurn(() => write(course))
+
+async function write(course: Course): Promise<boolean> {
   try {
-    await run('readwrite', (s) => s.put({ ...course, updatedAt: Date.now() }))
+    await run([STORE, MATERIALS], 'readwrite', (tx) => {
+      if (saved.get(course.id) !== course.material) tx.objectStore(MATERIALS).put({ id: course.id, material: course.material })
+      return tx.objectStore(STORE).put({ ...course, material: light(course.material), updatedAt: Date.now() })
+    })
+    saved.set(course.id, course.material)
+    return true
   } catch (e) {
     console.warn('Could not save the course', e)
+    return false
   }
 }
 
-export async function deleteCourse(id: string): Promise<void> {
-  await run('readwrite', (s) => s.delete(id))
-}
+/** Changes a course that is not open, for example when its lesson arrives after the learner has moved on. */
+export const changeCourse = (id: string, change: (c: Course) => Course): Promise<Course | null> =>
+  inTurn(async () => {
+    const course = await loadCourse(id)
+    if (!course) return null
+    const next = change(course)
+    await write(next)
+    return next
+  })
+
+export const deleteCourse = (id: string): Promise<void> =>
+  inTurn(async () => {
+    saved.delete(id)
+    await run([STORE, MATERIALS], 'readwrite', (tx) => {
+      tx.objectStore(MATERIALS).delete(id)
+      return tx.objectStore(STORE).delete(id)
+    })
+  })
 
 const LAST = 'wbt.lastCourse'
 export const rememberLastCourse = (id: string | null) =>

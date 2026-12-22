@@ -31,7 +31,10 @@ export function lessonToMarkdown(title: string, pages: LessonPage[]): string {
     const board = written(p)
     if (board.length) parts.push(board.join('\n\n'))
     parts.push(`> ${p.beats.map((b) => b.say.trim()).filter(Boolean).join(' ')}`)
-    if (p.check?.trim()) parts.push(`**Quick check:** ${p.check}`)
+    if (p.check?.trim()) {
+      parts.push(`**Quick check:** ${p.check}`)
+      if (p.options?.length) parts.push(p.options.map((o, i) => `- ${o}${i === p.answer ? ' ✓' : ''}`).join('\n'))
+    }
   }
   return parts.join('\n\n') + '\n'
 }

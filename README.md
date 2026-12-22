@@ -1,8 +1,24 @@
 # Whiteboard Tutor
 
-Give it a topic, your slides, notes or web links, add your own AI key (Anthropic, OpenAI or Google Gemini), and an AI teacher teaches it to you on a classroom whiteboard: talking you through it while writing, drawing and pointing.
+Give it a topic, your slides, notes or web links, and a teacher explains it to you on a classroom whiteboard: talking you through it while writing, drawing and pointing. It works without an account, a key or any AI. If you want, you can add your own AI key (Anthropic, OpenAI or Google Gemini) for lessons written by AI.
 
 **Live app:** https://mohanmanideep.github.io/whiteboard_teaching/
+
+## Two teachers
+
+| | Built-in teacher (default) | AI teacher (optional) |
+|---|---|---|
+| Needs | nothing | your own API key |
+| Teaches from | your files, Wikipedia, ready-made lessons, worked maths | your files and the AI's knowledge |
+| Cost | free | paid to the AI provider (Gemini has a free tier) |
+| Questions | answered from the lesson, by calculating, or from Wikipedia | answered freely |
+
+- **Ready-made lessons:** neural networks, photosynthesis, derivatives, Pythagoras, Bayes, Newton's laws, supply and demand, the French Revolution. They work offline.
+- **Maths:** type `2x + 3 = 7`, `x^2 - 5x + 6 = 0`, `derivative of x^2 sin(x)`, `plot x^2 - 4` or `15% of 80` and it is worked out step by step.
+- **If the AI fails** (busy, out of quota, no internet), the built-in teacher steps in.
+- Quick checks, feedback and quizzes never need an extra AI request.
+
+The built-in teacher picks out and explains what your material says. It does not invent explanations, so for a topic that needs re-explaining in other words, the AI teacher is better.
 
 ## Features
 
@@ -16,8 +32,9 @@ Give it a topic, your slides, notes or web links, add your own AI key (Anthropic
 - **Keeps going when Gemini is busy:** if the chosen Gemini model is overloaded or out of free quota, a backup Gemini model (3.5 Flash-Lite, or Flash-Lite TTS for the voice) answers instead, and the loading screen says so.
 - **A natural teacher's voice:** with a Google Gemini key, each board is spoken by a Gemini voice (Sulafat by default; others in Settings), and the writing follows the voice sentence by sentence. Clips are kept on the device, so replaying a board is free. Free Gemini keys allow only a few voice clips a day; after that, or without a Gemini key, the most natural voice your device has for the lesson's language is used.
 - Raise your hand at any moment to ask a question (typed or spoken). The teacher answers on a new board, then carries on where it left off.
-- Quick-check questions after a board, with graded feedback.
+- Quick multiple-choice checks after a board, with feedback.
 - End-of-topic quiz with key takeaways; finished topics are ticked off.
+- **Works offline** once opened: ready-made lessons, maths, your own files and saved lessons.
 - Everything is saved in your browser: reload or come back later and continue where you left off.
 - Download lesson notes (Markdown) or print / save them as PDF.
 - Works with Anthropic (Claude), OpenAI (GPT) or Google (Gemini) keys, with a recommended, best and cheapest model for each, or any model ID.
@@ -28,7 +45,9 @@ Give it a topic, your slides, notes or web links, add your own AI key (Anthropic
 - Runs entirely in the browser. There is no backend.
 - Courses and lessons are saved in your browser's IndexedDB, on this device only.
 - Your API key is kept in the browser (session storage, or local storage if you tick "remember") and is sent only to that provider's API (`api.anthropic.com`, `api.openai.com` or `generativelanguage.googleapis.com`).
-- Your material is sent to the Anthropic API to create the lessons. Web links are read by Anthropic's web fetch tool.
+- With the built-in teacher your files never leave your device. Topics you type and questions the lesson cannot answer are looked up on Wikipedia; links are opened from your browser.
+- With the AI teacher, your material is sent to the AI provider you chose.
+- With a Gemini key and the natural voice, the words of each board are sent to Google to be spoken. Pick a device voice in Settings to avoid that.
 
 ## Run locally
 
@@ -51,6 +70,12 @@ npm run build
 
 The static site is written to `dist/` and can be hosted anywhere.
 
+## Test
+
+```bash
+npm test
+```
+
 ## Deploy
 
 Every push to `main` is deployed to GitHub Pages by `.github/workflows/deploy.yml`.
@@ -58,7 +83,14 @@ One-time setup: repo **Settings → Pages → Source: GitHub Actions**.
 
 ## Project structure
 
-- `src/lib/ai.ts` – lesson requests (outline, streamed lessons, questions, grading, quizzes, reading links).
+- `src/lib/teacher/` – the built-in teacher:
+  - `tutor.ts` – plans courses, writes lessons, answers questions.
+  - `doc.ts`, `text.ts` – headings, sentences and key terms of a text.
+  - `lesson.ts`, `sketch.ts` – picks the points worth teaching and turns them into boards, drawings and questions.
+  - `solver.ts` – worked maths. `answer.ts` – finds answers in the material.
+  - `wiki.ts`, `html.ts`, `pdf.ts` – read Wikipedia, web pages and PDFs.
+- `src/ready/` – ready-made lessons, written by hand.
+- `src/lib/ai.ts` – AI requests (outline, streamed lessons, questions, reading links).
 - `src/lib/providers.ts` – OpenAI and Gemini support.
 - `src/lib/library.ts` – saved courses (IndexedDB).
 - `src/lib/schema.ts` – the lesson format: boards made of beats, each one spoken sentence plus one board action (write, formula, sketch, plot, point, talk).
@@ -67,7 +99,7 @@ One-time setup: repo **Settings → Pages → Source: GitHub Actions**.
 - `src/components/LessonPlayer.tsx` – plays a lesson: voice, captions, controls, questions.
 - `src/lib/speech.ts` – picking a natural voice and speaking each beat.
 - `src/lib/voice.ts` – the Gemini voice: one clip per board, where each sentence starts in it, and clips saved on the device.
-- `src/lib/expr.ts` – safe maths for graphs.
+- `src/lib/expr.ts` – safe maths for graphs and the solver.
 - `src/lib/material.ts` – reading PDFs, slides, Word and text files, links and topics; PDF page ranges.
 
 ## Roadmap

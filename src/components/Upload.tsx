@@ -3,7 +3,11 @@ import { ACCEPT, linkSource, MANY_PAGES, MAX_PAGES, parseRange, readFile, textSo
 
 interface Props {
   sources: Source[]
+  /** An AI teacher is chosen. */
+  ai: boolean
+  busy: boolean
   onChange: (sources: Source[]) => void
+  onStart: (sources: Source[]) => void
   onError: (message: string) => void
 }
 
@@ -11,9 +15,9 @@ type Tab = 'topic' | 'file' | 'link' | 'paste'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'topic', label: 'A topic' },
-  { id: 'file', label: 'Files / slides' },
-  { id: 'link', label: 'Web links' },
-  { id: 'paste', label: 'Paste text' },
+  { id: 'file', label: 'Files' },
+  { id: 'link', label: 'Links' },
+  { id: 'paste', label: 'Paste' },
 ]
 
 function formatSize(bytes: number): string {
@@ -24,9 +28,9 @@ function formatSize(bytes: number): string {
 
 const ICON: Record<Source['kind'], string> = { pdf: 'PDF', text: 'TXT', link: 'WEB', topic: 'TOPIC' }
 
-const TOPIC_IDEAS = ['Photosynthesis', 'How neural networks learn', 'Bayes theorem', 'The French Revolution', 'Supply and demand']
+const TOPIC_IDEAS = ['Volcanoes', 'Black holes', 'The human heart', 'Solve x^2 - 5x + 6 = 0', 'Derivative of x^2 sin(x)', 'World War II']
 
-export function Upload({ sources, onChange, onError }: Props) {
+export function Upload({ sources, ai, busy, onChange, onStart, onError }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const [tab, setTab] = useState<Tab>('topic')
   const [dragging, setDragging] = useState(false)
@@ -52,12 +56,14 @@ export function Upload({ sources, onChange, onError }: Props) {
 
   const submit = () => {
     const v = value.trim()
-    if (!v) return
+    if (!v || busy) return
     try {
-      if (tab === 'topic') add([topicSource(v)])
-      if (tab === 'paste') add([textSource(v)])
-      if (tab === 'link') add(v.split(/\s+/).filter(Boolean).map(linkSource))
-      setValue('')
+      const more = tab === 'topic' ? [topicSource(v)] : tab === 'paste' ? [textSource(v)] : v.split(/\s+/).filter(Boolean).map(linkSource)
+      // With nothing else added yet, one step is enough.
+      if (sources.length) {
+        add(more)
+        setValue('')
+      } else onStart(more)
     } catch (e) {
       onError(e instanceof Error ? e.message : 'That did not work.')
     }
@@ -76,7 +82,9 @@ export function Upload({ sources, onChange, onError }: Props) {
                   {s.kind === 'link'
                     ? 'Read when you start'
                     : s.kind === 'topic'
-                      ? 'Taught from the AI’s own knowledge'
+                      ? ai
+                        ? 'Taught from the AI’s own knowledge'
+                        : 'Looked up on Wikipedia'
                       : `${formatSize(s.sizeBytes)}${s.kind === 'pdf' && s.pages ? ` · ${s.pages} pages` : ''}`}
                 </small>
                 {s.kind === 'pdf' && s.pages && s.pages > 1 && (
@@ -145,8 +153,8 @@ export function Upload({ sources, onChange, onError }: Props) {
             rows={7}
           />
           <div className="row end">
-            <button className="primary" disabled={!value.trim()} onClick={submit}>
-              Add this text
+            <button className="primary" disabled={!value.trim() || busy} onClick={submit}>
+              {sources.length ? 'Add this text' : 'Teach me this'}
             </button>
           </div>
         </div>
@@ -162,12 +170,12 @@ export function Upload({ sources, onChange, onError }: Props) {
         >
           <input
             aria-label={tab === 'topic' ? 'Topic to learn' : 'Web link'}
-            placeholder={tab === 'topic' ? 'What do you want to learn? e.g. Fourier transforms' : 'https://... (paste one or more links)'}
+            placeholder={tab === 'topic' ? 'e.g. Volcanoes, or 2x + 3 = 7' : 'https://... (paste one or more links)'}
             value={value}
             onChange={(e) => setValue(e.target.value)}
           />
-          <button className="primary" disabled={!value.trim()}>
-            Add
+          <button className="primary" disabled={!value.trim() || busy}>
+            {sources.length ? 'Add' : 'Teach me'}
           </button>
         </form>
       )}
@@ -175,13 +183,15 @@ export function Upload({ sources, onChange, onError }: Props) {
       {tab === 'topic' && sources.length === 0 && (
         <div className="ideas">
           {TOPIC_IDEAS.map((t) => (
-            <button key={t} className="chip" onClick={() => add([topicSource(t)])}>
+            <button key={t} className="chip" disabled={busy} onClick={() => onStart([topicSource(t)])}>
               {t}
             </button>
           ))}
         </div>
       )}
-      {tab === 'link' && <p className="hint">Articles, docs and Wikipedia pages work best. Pages behind a login can’t be read.</p>}
+      {tab === 'link' && <p className="hint">{ai
+            ? 'Articles, docs and Wikipedia pages work best. Pages behind a login can’t be read.'
+            : 'Wikipedia pages always work. Many other sites block apps from reading them; save those as a PDF and upload it.'}</p>}
     </div>
   )
 }

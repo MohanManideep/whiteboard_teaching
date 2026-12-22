@@ -68,31 +68,10 @@ export const PageSchema = z.object({
   beats: z.array(BeatSchema).describe('The beats of this board in order, usually 5 to 10. The first beat writes the title.'),
   check: z
     .string()
-    .describe('Optional quick question for the learner after this board, to check understanding. Empty string if none.'),
-})
-
-export const LessonSchema = z.object({
-  title: z.string(),
-  language: z.string().describe('BCP 47 code of the language you teach in, e.g. "en", "de", "hi".'),
-  pages: z.array(PageSchema).describe('3 to 6 boards that build on each other.'),
-})
-
-export const OutlineSchema = z.object({
-  title: z.string().describe('Title of the material.'),
-  summary: z.string().describe('One or two sentences about what the material covers.'),
-  topics: z
-    .array(
-      z.object({
-        title: z.string(),
-        description: z.string().describe('One sentence on what this topic teaches.'),
-      }),
-    )
-    .describe('3 to 10 topics, in a sensible learning order.'),
-})
-
-export const GradeSchema = z.object({
-  verdict: z.enum(['correct', 'partly', 'incorrect']),
-  page: PageSchema.describe('One short board (2 to 5 beats) giving feedback: what was right, what was missing, and the correct idea.'),
+    .describe('Optional quick multiple-choice question after this board, to check understanding. Empty string if none.'),
+  options: z.array(z.string()).describe('The 3 or 4 answer options of the check question. Empty if there is no question.'),
+  answer: z.number().int().describe('Index (from 0) of the correct option. 0 if there is no question.'),
+  why: z.string().describe('One or two spoken sentences on why that option is right. Empty if there is no question.'),
 })
 
 export const QuizSchema = z.object({
@@ -109,10 +88,30 @@ export const QuizSchema = z.object({
   summary: z.array(z.string()).describe('3 to 6 short key takeaways from the lesson.'),
 })
 
+export const LessonSchema = z.object({
+  title: z.string(),
+  language: z.string().describe('BCP 47 code of the language you teach in, e.g. "en", "de", "hi".'),
+  pages: z.array(PageSchema).describe('3 to 6 boards that build on each other.'),
+  quiz: QuizSchema.describe('A short quiz for the end of the lesson. Vary which option is correct.'),
+})
+
+export const OutlineSchema = z.object({
+  title: z.string().describe('Title of the material.'),
+  summary: z.string().describe('One or two sentences about what the material covers.'),
+  topics: z
+    .array(
+      z.object({
+        title: z.string(),
+        description: z.string().describe('One sentence on what this topic teaches.'),
+      }),
+    )
+    .describe('3 to 10 topics, in a sensible learning order.'),
+})
+
 export type Action = z.infer<typeof ActionSchema>
 export type Beat = z.infer<typeof BeatSchema>
-export type Page = z.infer<typeof PageSchema>
-export type Lesson = z.infer<typeof LessonSchema>
+/** Boards saved by earlier versions have no answer options. */
+export type Page = Omit<z.infer<typeof PageSchema>, 'options' | 'answer' | 'why'> & { options?: string[]; answer?: number; why?: string }
+export type Lesson = Omit<z.infer<typeof LessonSchema>, 'pages' | 'quiz'> & { pages: Page[]; quiz?: Quiz }
 export type Outline = z.infer<typeof OutlineSchema>
-export type Grade = z.infer<typeof GradeSchema>
 export type Quiz = z.infer<typeof QuizSchema>

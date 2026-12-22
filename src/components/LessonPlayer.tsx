@@ -24,7 +24,12 @@ interface Props {
   onIndex: (i: number) => void
   /** Resolve true once the answer board has been added after the current one. */
   onAsk: (question: string) => Promise<boolean>
-  onAnswerCheck: (answer: string) => Promise<boolean>
+  onAnswerCheck: (option: number) => Promise<boolean>
+  /** The learner reached the end of the lesson. */
+  onDone: () => void
+  onNextTopic?: () => void
+  /** Has the AI write this lesson again; missing without a key. */
+  onRewrite?: () => void
   onQuiz: () => void
   onExit: () => void
   onSettings: () => void
@@ -131,6 +136,9 @@ export function LessonPlayer({
   onIndex,
   onAsk,
   onAnswerCheck,
+  onDone,
+  onNextTopic,
+  onRewrite,
   onQuiz,
   onExit,
   onSettings,
@@ -171,7 +179,6 @@ export function LessonPlayer({
   const [caption, setCaption] = useState('')
   const [panel, setPanel] = useState<Panel>(null)
   const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState('')
   const [printing, setPrinting] = useState(false)
 
   const pagesRef = useRef(pages)
@@ -439,6 +446,11 @@ export function LessonPlayer({
   )
   useEffect(() => () => window.clearTimeout(eraseTimer.current), [])
 
+  const done = useRef(onDone)
+  useLayoutEffect(() => {
+    done.current = onDone
+  }, [onDone])
+
   // At the end of a board: ask its check question, go back after an answer, wipe and move on, or finish.
   useEffect(() => {
     if (!started || !playing || !atEnd || erasing || !page) return
@@ -466,6 +478,7 @@ export function LessonPlayer({
     if (generating) return
     setPlaying(false)
     setPanel('end')
+    done.current()
   }, [started, playing, atEnd, erasing, page, index, pages, generating, pace, goTo, speakCheck])
 
   useEffect(
@@ -564,15 +577,11 @@ export function LessonPlayer({
     setPlaying(true)
   }
 
-  const submitCheck = async (e: FormEvent) => {
-    e.preventDefault()
-    const a = answer.trim()
-    if (!a || asking) return
+  const pick = async (option: number) => {
+    stopAside()
     const key = pageKey(page)
-    const ok = await onAnswerCheck(a)
-    if (!ok) return
+    if (!(await onAnswerCheck(option))) return
     checked.current.add(key)
-    setAnswer('')
     setPanel(null)
     setPlaying(true)
   }
@@ -585,7 +594,6 @@ export function LessonPlayer({
   }
 
   const askMic = useDictation(lang, setQuestion)
-  const answerMic = useDictation(lang, setAnswer)
 
   // Keyboard: space plays or pauses, arrows change boards, R starts the board again.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
@@ -689,7 +697,7 @@ export function LessonPlayer({
             {(asking || waiting || paused || (voiceWait && playing)) && (
               <div className="wb-chip" role="status">
                 {asking
-                  ? 'The teacher is thinking about your question...'
+                  ? 'The teacher is thinking about it...'
                   : waiting
                     ? 'Preparing the next board...'
                     : paused
@@ -705,6 +713,7 @@ export function LessonPlayer({
                   <button className="primary" onClick={onQuiz}>
                     {progress.quizScore ? 'Review the quiz' : 'Take the quiz'}
                   </button>
+                  {onNextTopic && <button onClick={onNextTopic}>Next topic</button>}
                   <button onClick={() => goTo(0)}>Watch again</button>
                   <button onClick={onExit}>All topics</button>
                 </div>
@@ -731,32 +740,23 @@ export function LessonPlayer({
       )}
 
       {panel === 'check' && (
-        <form className="wb-sheet" onSubmit={submitCheck}>
+        <div className="wb-sheet" role="group" aria-label="Quick check">
           <p>
             <strong>Quick check:</strong> <MathText text={page.check} />
           </p>
-          <div className="wb-sheet-row">
-            <input
-              autoFocus
-              aria-label="Your answer"
-              placeholder="Your answer..."
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              disabled={asking}
-            />
-            {answerMic.supported && (
-              <button type="button" className={`icon-btn ${answerMic.listening ? 'listening' : ''}`} onClick={answerMic.toggle} aria-label="Answer by voice">
-                <MicIcon />
-              </button>
-            )}
-            <button className="primary" disabled={asking || !answer.trim()}>
-              {asking ? 'Checking...' : 'Check'}
-            </button>
-          </div>
-          <button type="button" className="link" onClick={skipCheck} disabled={asking}>
-            Skip and continue
+          {!!page.options?.length && (
+            <div className="wb-options">
+              {page.options.map((o, i) => (
+                <button key={i} className="option" onClick={() => pick(i)}>
+                  <MathText text={o} />
+                </button>
+              ))}
+            </div>
+          )}
+          <button type="button" className="link" onClick={skipCheck}>
+            {page.options?.length ? 'Skip and continue' : 'Continue'}
           </button>
-        </form>
+        </div>
       )}
 
       {panel === 'ask' && (
@@ -857,6 +857,11 @@ export function LessonPlayer({
               <button role="menuitem" onClick={() => (setPanel(null), setPlaying(false), setPrinting(true))} disabled={generating}>
                 Print / save as PDF
               </button>
+              {onRewrite && (
+                <button role="menuitem" onClick={() => (setPanel(null), setPlaying(false), onRewrite())} disabled={generating}>
+                  Rewrite this lesson with AI
+                </button>
+              )}
               {document.fullscreenEnabled && (
                 <button
                   role="menuitem"

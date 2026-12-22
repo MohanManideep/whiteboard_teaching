@@ -1,4 +1,4 @@
-import { z } from 'zod/v4'
+import type { z } from 'zod/v4'
 import type { Material } from './material'
 
 export type ProviderId = 'anthropic' | 'openai' | 'gemini'
@@ -86,8 +86,9 @@ export class ProviderError extends Error {
 }
 
 /** Zod schema → JSON Schema in the strict form OpenAI and Gemini accept. */
-function jsonSchema(schema: z.ZodType): Record<string, unknown> {
-  const raw = z.toJSONSchema(schema, { target: 'draft-7' }) as Record<string, unknown>
+async function jsonSchema(schema: z.ZodType): Promise<Record<string, unknown>> {
+  const { toJSONSchema } = await import('zod/v4')
+  const raw = toJSONSchema(schema, { target: 'draft-7' }) as Record<string, unknown>
   const fix = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(fix)
     if (!node || typeof node !== 'object') return node
@@ -265,7 +266,7 @@ async function callOpenAI(c: OtherCall): Promise<CallResult> {
       model: c.model,
       input,
       stream: true,
-      ...(c.schema ? { text: { format: { type: 'json_schema', name: 'result', strict: true, schema: jsonSchema(c.schema) } } } : {}),
+      ...(c.schema ? { text: { format: { type: 'json_schema', name: 'result', strict: true, schema: await jsonSchema(c.schema) } } } : {}),
       ...(c.web ? { tools: [{ type: 'web_search' }] } : {}),
     },
     (data) => {
@@ -339,7 +340,7 @@ async function callGeminiModel(c: OtherCall, model: string, retries: number[]): 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`
   const known = provider('gemini').models.some((m) => m.id === model)
   const generationConfig = {
-    ...(c.schema ? { responseMimeType: 'application/json', responseJsonSchema: jsonSchema(c.schema) } : {}),
+    ...(c.schema ? { responseMimeType: 'application/json', responseJsonSchema: await jsonSchema(c.schema) } : {}),
     // Light thinking keeps answers quick; custom model IDs may not support this setting.
     // includeThoughts streams short thought summaries, so the connection never sits silent.
     ...(known ? { thinkingConfig: { thinkingLevel: c.effort ?? 'low', includeThoughts: true } } : {}),

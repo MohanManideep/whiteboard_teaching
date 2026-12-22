@@ -358,3 +358,27 @@ button.link.danger { color: var(--marker-red); }
   .wb-eraser { display: none; }
   .wb-surface.erasing .wb-board { animation-duration: 0.2s; }
 }
+
+/* Home: ready-made lessons and the choice of teacher */
+.notice {
+  display: flex; justify-content: space-between; gap: 16px; align-items: center;
+  margin: 12px 20px 0; padding: 10px 14px; border-radius: 10px; font-size: 0.92rem;
+  background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a;
+}
+.ready { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.ready-item { text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 10px; }
+.ready-item:hover:not(:disabled) { border-color: var(--accent); }
+.ready-item small { color: var(--accent); font-weight: 600; font-size: 0.78rem; }
+.ready-item span { color: var(--muted); font-size: 0.86rem; }
+.start { width: 100%; margin-top: 14px; }
+.teachers { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.teacher { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.teacher.on { border-color: var(--accent); background: #eff6ff; }
+.teacher input { width: auto; margin-top: 4px; }
+.teacher span { display: flex; flex-direction: column; gap: 2px; }
+.teacher small { color: var(--muted); }
+
+/* Quick checks */
+.wb-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.wb-options .option { padding: 10px 14px; min-height: 44px; }
+.ask button.primary { white-space: nowrap; }

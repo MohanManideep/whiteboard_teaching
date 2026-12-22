@@ -5,6 +5,9 @@ export const speechSupported = typeof window !== 'undefined' && 'speechSynthesis
 /** Turns LaTeX-ish text into something a voice can read. */
 export function speakable(text: string): string {
   return text
+    .replace(/_{2,}/g, ' blank ')
+    .replace(/\s*(?:→|\\to\b|\\rightarrow)\s*/g, ' leads to ')
+    .replace(/\\cdot|\\times|×/g, ' times ')
     .replace(/\$([^$]+)\$/g, '$1')
     .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '$1 over $2')
     .replace(/\^2\b/g, ' squared')
@@ -12,6 +15,7 @@ export function speakable(text: string): string {
     .replace(/\\(sqrt)/g, 'square root of ')
     .replace(/\\[a-zA-Z]+/g, (m) => m.slice(1))
     .replace(/[{}_*#`]/g, ' ')
+    .replace(/\s+/g, ' ')
 }
 
 const NATURAL = /natural|neural|online|network|premium|enhanced|wavenet|journey|studio|siri|eloquence/i

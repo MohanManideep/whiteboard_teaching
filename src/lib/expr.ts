@@ -27,6 +27,15 @@ const CONSTS: Record<string, number> = { pi: Math.PI, e: Math.E }
 type Fn = (x: number) => number
 type Token = { t: 'num'; v: number } | { t: 'id'; v: string } | { t: 'op'; v: string }
 
+/** A parsed expression. */
+export type Node =
+  | { k: 'num'; v: number }
+  | { k: 'const'; name: string }
+  | { k: 'x' }
+  | { k: 'neg'; a: Node }
+  | { k: 'bin'; op: '+' | '-' | '*' | '/' | '^'; a: Node; b: Node }
+  | { k: 'call'; fn: string; a: Node }
+
 function tokenize(src: string): Token[] {
   const tokens: Token[] = []
   const s = src.replace(/\*\*/g, '^').replace(/π/g, 'pi').replace(/·|×/g, '*').replace(/−/g, '-')
@@ -57,7 +66,7 @@ function tokenize(src: string): Token[] {
   return tokens
 }
 
-export function compile(src: string): Fn {
+export function parse(src: string): Node {
   // Accept "y = ..." or "f(x) = ...".
   const body = src.includes('=') ? src.slice(src.lastIndexOf('=') + 1) : src
   const tokens = tokenize(body)
@@ -70,36 +79,28 @@ export function compile(src: string): Fn {
     return !!t && (t.t === 'num' || t.t === 'id' || (t.t === 'op' && t.v === '('))
   }
 
-  function expr(): Fn {
+  function expr(): Node {
     let left = term()
     while (isOp('+') || isOp('-')) {
-      const op = tokens[pos++].v
-      const l = left
-      const r = term()
-      left = op === '+' ? (x) => l(x) + r(x) : (x) => l(x) - r(x)
+      const op = tokens[pos++].v as '+' | '-'
+      left = { k: 'bin', op, a: left, b: term() }
     }
     return left
   }
-  function term(): Fn {
+  function term(): Node {
     let left = unary()
     for (;;) {
       if (isOp('*') || isOp('/')) {
-        const op = tokens[pos++].v
-        const l = left
-        const r = unary()
-        left = op === '*' ? (x) => l(x) * r(x) : (x) => l(x) / r(x)
-      } else if (startsPrimary()) {
-        const l = left
-        const r = power()
-        left = (x) => l(x) * r(x)
-      } else return left
+        const op = tokens[pos++].v as '*' | '/'
+        left = { k: 'bin', op, a: left, b: unary() }
+      } else if (startsPrimary()) left = { k: 'bin', op: '*', a: left, b: power() }
+      else return left
     }
   }
-  function unary(): Fn {
+  function unary(): Node {
     if (isOp('-')) {
       pos++
-      const v = unary()
-      return (x) => -v(x)
+      return { k: 'neg', a: unary() }
     }
     if (isOp('+')) {
       pos++
@@ -107,19 +108,18 @@ export function compile(src: string): Fn {
     }
     return power()
   }
-  function power(): Fn {
+  function power(): Node {
     const base = primary()
     if (isOp('^')) {
       pos++
-      const exp = unary()
-      return (x) => Math.pow(base(x), exp(x))
+      return { k: 'bin', op: '^', a: base, b: unary() }
     }
     return base
   }
-  function primary(): Fn {
+  function primary(): Node {
     const t = tokens[pos++]
     if (!t) throw new Error('Incomplete expression')
-    if (t.t === 'num') return () => t.v
+    if (t.t === 'num') return { k: 'num', v: t.v }
     if (t.t === 'op' && t.v === '(') {
       const inner = expr()
       if (!isOp(')')) throw new Error('Missing )')
@@ -127,16 +127,39 @@ export function compile(src: string): Fn {
       return inner
     }
     if (t.t === 'id') {
-      if (t.v === 'x') return (x) => x
-      if (t.v in CONSTS) return () => CONSTS[t.v]
-      const f = FUNCS[t.v]
-      const arg = isOp('(') ? primary() : power()
-      return (x) => f(arg(x))
+      if (t.v === 'x') return { k: 'x' }
+      if (t.v in CONSTS) return { k: 'const', name: t.v }
+      return { k: 'call', fn: t.v, a: isOp('(') ? primary() : power() }
     }
     throw new Error(`Unexpected "${t.v}"`)
   }
 
-  const fn = expr()
+  const tree = expr()
   if (pos < tokens.length) throw new Error('Could not read the whole expression')
-  return fn
+  return tree
+}
+
+export function evaluate(n: Node, x: number): number {
+  switch (n.k) {
+    case 'num':
+      return n.v
+    case 'const':
+      return CONSTS[n.name]
+    case 'x':
+      return x
+    case 'neg':
+      return -evaluate(n.a, x)
+    case 'call':
+      return FUNCS[n.fn](evaluate(n.a, x))
+    case 'bin': {
+      const a = evaluate(n.a, x)
+      const b = evaluate(n.b, x)
+      return n.op === '+' ? a + b : n.op === '-' ? a - b : n.op === '*' ? a * b : n.op === '/' ? a / b : Math.pow(a, b)
+    }
+  }
+}
+
+export function compile(src: string): Fn {
+  const tree = parse(src)
+  return (x) => evaluate(tree, x)
 }

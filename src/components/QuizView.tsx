@@ -7,14 +7,16 @@ interface Props {
   quiz: Quiz
   onFinish: (right: number, total: number) => void
   onBack: () => void
-  onTopics: () => void
+  /** The next topic of the course, if there is one. */
+  next: string | null
+  onNext: () => void
 }
 
-export function QuizView({ title, quiz, onFinish, onBack, onTopics }: Props) {
+export function QuizView({ title, quiz, onFinish, onBack, next, onNext }: Props) {
   const [picked, setPicked] = useState<(number | null)[]>(() => quiz.questions.map(() => null))
   const answered = picked.filter((p) => p !== null).length
   const right = picked.filter((p, i) => p === quiz.questions[i].answer).length
-  const finished = answered === quiz.questions.length
+  const finished = answered === quiz.questions.length && answered > 0
 
   const choose = (q: number, option: number) => {
     if (picked[q] !== null) return
@@ -32,7 +34,7 @@ export function QuizView({ title, quiz, onFinish, onBack, onTopics }: Props) {
       </button>
       <h1>Quiz: {title}</h1>
 
-      <div className="card takeaways">
+      {quiz.summary.length > 0 && <div className="card takeaways">
         <h2>Key takeaways</h2>
         <ul>
           {quiz.summary.map((s, i) => (
@@ -41,7 +43,8 @@ export function QuizView({ title, quiz, onFinish, onBack, onTopics }: Props) {
             </li>
           ))}
         </ul>
-      </div>
+      </div>}
+      {quiz.questions.length === 0 && <p className="hint">There are no questions for this lesson.</p>}
 
       {quiz.questions.map((q, qi) => (
         <fieldset key={qi} className="card question">
@@ -76,8 +79,8 @@ export function QuizView({ title, quiz, onFinish, onBack, onTopics }: Props) {
           </h2>
           <div className="row end">
             <button onClick={() => setPicked(quiz.questions.map(() => null))}>Try again</button>
-            <button className="primary" onClick={onTopics}>
-              Next topic →
+            <button className="primary" onClick={onNext}>
+              {next ? `Next: ${next} →` : 'All topics'}
             </button>
           </div>
         </div>
