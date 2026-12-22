@@ -72,8 +72,14 @@ function enumeration(text: string): string[] {
 }
 
 /** Drops an opening like "In summer," or "When the light is strong,". */
-const INTRO = /^(?:In|By|During|Since|After|Before|Around|When|If|As|While|Although|Because|At|On|For)\s[^,]{2,60},\s+/
-const short = (s: string, max: number) => capital(gist(telegraph(dropArticle(s.replace(INTRO, ''))), max))
+const INTRO = /^(?:In|By|During|Since|After|Before|Around|When|If|As|While|Although|Unlike|Despite|Because|At|On|For)\s[^,]{2,60},\s+/
+function short(s: string, max: number): string {
+  const all = telegraph(dropArticle(s.replace(INTRO, '')))
+  const cut = gist(all, max)
+  // "Volcanoes are not found" says something wrong when the rest of the sentence is missing, and "are found" says nothing.
+  const broken = cut.length < all.length - 1 && /\b(?:not|never|no|nor|cannot|rarely|hardly|few|only)\b|n't\b|\b(?:is|are|was|were|be|been) (?:\p{L}+ed|found|made|known|seen|built)$/iu.test(all.slice(0, cut.length + 1).trim())
+  return capital(broken ? gist(all, 110) : cut)
+}
 
 const YEAR = /\b(1[0-9]\d{2}|20\d{2})\b/
 
@@ -437,14 +443,14 @@ export function buildLesson(topic: string, sections: Section[], language: string
   w.open(name, english ? `Our topic today: ${/^\p{Lu}\p{Ll}/u.test(plain) && !/\s\p{Lu}/u.test(plain) ? plain[0].toLowerCase() + plain.slice(1) : plain}. Let's start with the big picture.` : `${name}.`)
   if (main.say || main.kind === 'steps') w.add(main)
   const candidates = terms.filter((t) => t.text.length <= 30 && !t.stems.every((s) => topicStems.has(s)) && t.count >= (terms[0]?.count > 3 ? 2 : 1)).slice(0, 8)
-  // A map of bare words teaches nothing: its words need a sentence to go with them, all but one at most.
+  // A map of bare words teaches nothing: every word needs a sentence to go with it.
   const about = new Map<Phrase, Point>()
   if (chosen.length > 4)
     for (const t of candidates) {
       const p = chosen.find((x) => x.kind === 'fact' && !PRONOUN.test(x.say) && wordCount(x.say) <= 22 && ![...about.values()].includes(x) && t.stems.every((s) => keyStems(x.say, language).includes(s)))
       if (p) about.set(t, p)
     }
-  const bare = candidates.filter((t) => !about.has(t)).slice(0, !english ? 4 : about.size === 2 ? 1 : 0)
+  const bare = candidates.filter((t) => !about.has(t)).slice(0, english ? 0 : 4)
   const mapTerms = [...[...about.keys()].slice(0, 4), ...bare].slice(0, 4)
   let fresh = true
   if (!w.page.figure && mapTerms.length >= 3 && main.kind !== 'steps' && main.kind !== 'parts') {
@@ -457,7 +463,7 @@ export function buildLesson(topic: string, sections: Section[], language: string
         chosen.splice(chosen.indexOf(p), 1)
         w.page.used.push(p)
       }
-      const said = p?.say ?? (english ? [`One key word: ${t.text}.`, `Another one: ${t.text}.`, `Then, ${t.text}.`, `And ${t.text}.`][i] : `${t.text}.`)
+      const said = p?.say ?? `${t.text}.`
       w.page.lines.push([said, draw('map', map[i + 1])])
     })
     if (english) w.page.lines.push(['Everything we do today connects back to this one in the middle.', point('map.center', 'circle')])
@@ -486,7 +492,7 @@ export function buildLesson(topic: string, sections: Section[], language: string
     if (english && last?.type === 'write' && i % 3 === 1) {
       const key = terms.slice(0, 8).find((t) => t.count >= 3 && !marked.has(t.text) && new RegExp(escapeRe(t.text), 'i').test(p.say))
       if (key) marked.add(key.text)
-      w.page.lines.push([key ? `This is worth marking, because ${key.text} comes up again and again.` : 'Let me mark that one.', point(last.id, i % 2 ? 'highlight' : 'tick', i % 2 ? 'red' : 'green')])
+      w.page.lines.push([key ? `This is worth marking, because the word ${key.text} comes up again and again.` : 'Let me mark that one.', point(last.id, i % 2 ? 'highlight' : 'tick', i % 2 ? 'red' : 'green')])
     }
   })
 

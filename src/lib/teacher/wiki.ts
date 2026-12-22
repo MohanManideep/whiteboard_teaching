@@ -8,14 +8,21 @@ const api = (site: Site, params: Record<string, string>) =>
   `https://${site}.wikipedia.org/w/api.php?${new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', ...params })}`
 
 const TIMEOUT_MS = 20_000
-const OFFLINE = 'Could not reach Wikipedia. Check your internet connection, or use a ready-made lesson or your own files.'
+const RETRY_MS = 3_000
+const OFFLINE = 'Could not reach Wikipedia. Check your internet connection or try again in a minute, or use a ready-made lesson or your own files.'
 
 async function getJson<T>(url: string): Promise<T> {
+  const get = () => fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
   let res: Response
   try {
-    res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+    res = await get()
   } catch {
-    throw new Error(OFFLINE)
+    // When Wikipedia is busy the browser only reports a failed request, so give it one more chance.
+    if (!navigator.onLine) throw new Error(OFFLINE)
+    await new Promise((r) => setTimeout(r, RETRY_MS))
+    res = await get().catch(() => {
+      throw new Error(OFFLINE)
+    })
   }
   if (!res.ok) throw new Error(res.status === 429 ? 'Wikipedia is busy. Wait a moment and try again.' : OFFLINE)
   return (await res.json()) as T

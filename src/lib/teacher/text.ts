@@ -118,6 +118,9 @@ export interface Phrase {
   score: number
 }
 
+/** Words that say too little to be a term on their own. */
+const VAGUE = /^(?:top|bottom|far|near|side|sides|base|part|parts|place|places|area|areas|region|time|times|way|ways|kind|kinds|type|types|form|forms|number|numbers|amount|group|groups|lot|lots|movement|rank|example|examples|thing|things|case|cases|end|start|beginning|result|results|size|large|small|high|low|big|long|short|new|old|great|good|main|different|important|common|famous|\p{L}{2,}ed)$/iu
+
 /** The terms a text is about: runs of meaningful words, weighted by how often and how prominently they come up. */
 export function keyPhrases(text: string, lang = 'en', title = ''): Phrase[] {
   const found = new Map<string, Phrase & { forms: Map<string, number> }>()
@@ -132,7 +135,7 @@ export function keyPhrases(text: string, lang = 'en', title = ''): Phrase[] {
         const joined = run.join(' ')
         const stems = run.map(stem)
         const key = stems.join(' ')
-        if (joined.length > 2 && !/^\d/.test(joined)) {
+        if (joined.length > 2 && !/^\d/.test(joined) && !(lang === 'en' && VAGUE.test(joined))) {
           const p = found.get(key) ?? { text: joined, stems, count: 0, score: 0, forms: new Map() }
           p.count++
           p.forms.set(joined, (p.forms.get(joined) ?? 0) + 1)

@@ -3,7 +3,7 @@ import type { Course, TopicProgress } from '../src/lib/library'
 import { textSource } from '../src/lib/material'
 import { answerFromText } from '../src/lib/teacher/answer'
 import { parseSections, planTopics, readMaterial } from '../src/lib/teacher/doc'
-import { buildLesson, feedbackBoard, quizFromPages } from '../src/lib/teacher/lesson'
+import { buildLesson, feedbackBoard, note, quizFromPages } from '../src/lib/teacher/lesson'
 import { detectLanguage, sentences } from '../src/lib/teacher/text'
 import { instantLesson, outlineFromHeadings, plan, readyPlan, writeLesson } from '../src/lib/teacher/tutor'
 import { checkLesson, checkPage } from './check'
@@ -55,6 +55,11 @@ test('draws steps that are told in sentences', () => {
   const says = lesson.pages[0].beats.filter((b) => b.action.type === 'sketch').map((b) => b.say)
   expect(says).toHaveLength(4)
   expect(says[1]).toBe('Then gas bubbles build up pressure.')
+})
+
+test('a short note never turns a sentence into its opposite', () => {
+  expect(note('Volcanoes are not typically found where two tectonic plates slide past one another.')).toContain('slide past')
+  expect(note('Unlike shield volcanoes, stratovolcanoes have a steep profile.')).toBe('- Stratovolcanoes have steep profile')
 })
 
 test('gives the same lesson every time', () => {
